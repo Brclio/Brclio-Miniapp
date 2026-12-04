@@ -27,9 +27,11 @@
 
 ### 0.1.19 提交记录
 
-- 最终版本通过 702 项自动化测试和 151 项发布检查。上传包取自[版本源码 83e5fce](https://github.com/Brclio/Brclio-Miniapp/commit/83e5fced526525eff8d5631b305975410dda247e)，小程序文件和工程配置共 531 项，SHA-256 在上传前后逐一相同。
+- 微信上传版本通过 702 项测试。网站加入边缘缓存后，全仓 704 项测试和 151 项发布检查通过。上传包取自[版本源码 83e5fce](https://github.com/Brclio/Brclio-Miniapp/commit/83e5fced526525eff8d5631b305975410dda247e)，小程序文件和工程配置共 531 项，SHA-256 在上传前后逐一相同。
 - 微信官方 CLI 预览、开发版上传均成功，两个回执的所有分包大小一致。总包 18,539,299 字节，主包 1,665,643 字节，育儿分包 1,803,983 字节。开发版上传回执保存在本机 `artifacts/wechat-upload-0.1.19.json`。本次未在微信公众平台提交审核或向用户发布正式版，iOS 和 Android 真机后台、锁屏与来电中断仍待实测。
-- Cloudflare Pages 生产部署 `1a18ea75` 来自同一源码提交。正式域名的两份曲库各 739 条，与上游目录全文一致；88 张封面的 SHA-256 与随包图片全部一致。正式域名的 WebM、MP4 端点已对真实媒体验证 HTTP 206、字节内容、HEAD 长度及越界 416。门户与三个原有网页项目均返回 200。[生产健康检查](https://pocket.bornforthis.cn/api/health) · [固定部署](https://1a18ea75.brclio-miniapp-wechat.pages.dev)
+- Cloudflare Pages 生产部署 `78d74464` 使用[网站源码 f083aa7](https://github.com/Brclio/Brclio-Miniapp/commit/f083aa7a36154f8e7b248cd415d79e9cd8285cee)。MP4 源站忽略区间请求时，服务将完整文件缓存到 Cloudflare 边缘节点，再按所需区间返回，缓存有效期为一天。正式域名的两份曲库各 739 条，与上游目录全文一致；88 张封面的 SHA-256 与随包图片全部一致。正式域名的 WebM、MP4 端点已对真实媒体验证 HTTP 206、字节内容、HEAD 长度及越界 416。门户与三个原有网页项目均返回 200。[生产健康检查](https://pocket.bornforthis.cn/api/health) · [固定部署](https://78d74464.brclio-miniapp-wechat.pages.dev)
+
+- 在开启域名校验的微信开发者工具中清除缓存后，实测《See You Later, Alligator》从音频切换到视频。优化前一次出画耗时 77.7 秒，最终生产版本一次耗时 30.2 秒，从原进度约第 31 秒续播，拖回第 12 秒后播放进度继续推进。首次缓冲耗时随网络和边缘缓存状态变化。
 
 ## 0.1.18 入口文字（2026-11-09）
 
