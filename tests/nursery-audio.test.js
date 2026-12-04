@@ -594,6 +594,41 @@ test('a seek from the native video control also keeps the target when actual MP4
   h.audio.dispose();
 });
 
+test('cold MP4 range requests can wait for data and stationary frames without losing the requested position', () => {
+  const h = host({ songs: [shortSong] });
+  videoHost(h);
+  h.audio.play(shortSong.id, { mediaKind: 'video' });
+  const direct = h.audio.getState().videoToken;
+  h.audio.videoEvent(direct, 'play'); h.audio.seek(12);
+  h.audio.videoEvent(direct, 'timeupdate', { currentTime: 0.4 }); h.advance(2000);
+  const routed = h.audio.getState().videoToken;
+  h.advance(15000);
+  h.audio.videoEvent(routed, 'loadedmetadata', { duration: 48 });
+  h.audio.videoEvent(routed, 'timeupdate', { currentTime: 0 });
+  h.advance(10000); h.audio.videoEvent(routed, 'timeupdate', { currentTime: 0 });
+  assert.equal(h.audio.getState().videoToken, routed);
+  assert.equal(h.audio.getState().currentTime, 12);
+  h.audio.videoEvent(routed, 'timeupdate', { currentTime: 12.4 }); h.advance(90000);
+  assert.equal(h.audio.getState().currentTime, 12.4);
+  assert.equal(h.audio.getState().videoPlaybackUrl, shortRange + 'video.mp4');
+  assert.deepEqual(h.calls.notices, []);
+  h.audio.dispose();
+});
+
+test('a cold audio range route checks genuine native progress after buffering and falls back once if it still plays from zero', () => {
+  const h = host({ songs: [shortSong], resetsWebm: true });
+  h.audio.play(shortSong.id); h.fire('Play'); h.audio.seek(23); h.advance(2000);
+  h.fire('Canplay'); h.player.currentTime = 0; h.fire('TimeUpdate'); h.advance(12000);
+  assert.equal(h.calls.sources.at(-1), shortRange + 'audio.webm');
+  h.player.currentTime = 0.3; h.fire('TimeUpdate'); h.advance(1000);
+  h.player.currentTime = 1.3; h.fire('TimeUpdate'); h.advance(4000);
+  assert.equal(h.calls.sources.at(-1), shortSong.audio.url);
+  assert.equal(h.audio.getState().currentTime, 0);
+  assert.equal(h.calls.notices.length, 1);
+  assert.equal(h.timers.size, 0);
+  h.audio.dispose();
+});
+
 test('the seek workaround leaves ordinary range-capable audio and WebM without a paired HLS source alone', () => {
   for (const track of [
     { ...paired, audio: { url: 'https://example.test/a.m4a', format: 'm4a' } },

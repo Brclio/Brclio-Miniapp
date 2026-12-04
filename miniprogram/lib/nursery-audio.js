@@ -193,8 +193,9 @@ function createNurseryAudio(options) {
   }
 
   function reachedSeekTarget(check, position) {
+    const elapsed = check.awaitingClock ? 1 : (now() - check.started) / 1000;
     return Number.isFinite(position) && position >= check.target - Math.min(0.75, check.target / 4)
-      && position <= check.target + (now() - check.started) / 1000 + 1;
+      && position <= check.target + elapsed + 1;
   }
 
   function resumeDirectFromStart() {
@@ -223,9 +224,13 @@ function createNurseryAudio(options) {
 
   // WeChat may acknowledge a seek for a direct file and then play from zero.
   // Give the native decoder time to show its actual clock before changing source.
-  function watchNativeSeek(target, delay) {
+  function watchNativeSeek(target, delay, clockMoving) {
     clearSeekCheck();
-    const check = { target, started: now(), timer: null };
+    const source = state.mediaKind === 'video' ? state.videoPlaybackUrl : loadedUrl;
+    // A cold byte-range response may wait for its upstream file. Only start the
+    // short position check once the decoder is actually delivering moving frames.
+    const awaitingClock = !clockMoving && !!source && source === rangeUrl(state.currentSong, state.mediaKind);
+    const check = { target, started: now(), awaitingClock, lastPosition: null, timer: null };
     seekCheck = check;
     check.timer = schedule(() => {
       if (seekCheck !== check) return;
@@ -239,7 +244,17 @@ function createNurseryAudio(options) {
       if (!reachedSeekTarget(check, position)) return useSeekFallback();
       clearSeekCheck();
       readProgress(); persist(); emit();
-    }, delay);
+    }, awaitingClock ? 90000 : delay);
+  }
+
+  function observeSeekClock(position) {
+    if (!seekCheck || !Number.isFinite(position)) return;
+    if (position > seekCheck.target + 0.05 && reachedSeekTarget(seekCheck, position)) return clearSeekCheck();
+    if (seekCheck.awaitingClock) {
+      if (seekCheck.lastPosition !== null && position > seekCheck.lastPosition + 0.05) {
+        watchNativeSeek(seekCheck.target, 4000, true);
+      } else seekCheck.lastPosition = position;
+    }
   }
 
   function readProgress() {
@@ -255,7 +270,7 @@ function createNurseryAudio(options) {
     const target = pendingSeek;
     pendingSeek = null;
     try {
-      if (seekCheck) watchNativeSeek(target, 1800);
+      if (seekCheck && !seekCheck.awaitingClock) watchNativeSeek(target, 1800);
       state.currentTime = Math.min(target, state.duration || Infinity);
       context.seek(target);
     } catch (_) {
@@ -372,8 +387,7 @@ function createNurseryAudio(options) {
     bind('TimeUpdate', () => {
       if (!ownsAudio()) return;
       const previousTime = state.currentTime;
-      if (seekCheck && context.currentTime > seekCheck.target + 0.05
-          && reachedSeekTarget(seekCheck, context.currentTime)) clearSeekCheck();
+      observeSeekClock(context.currentTime);
       readProgress();
       if (shouldPlay && state.currentTime > previousTime && state.status === 'loading') state.status = 'playing';
       if (checkSleep()) return;
@@ -743,7 +757,7 @@ function createNurseryAudio(options) {
         if (state.mediaKind === 'video') {
           if (!shouldPlay && state.status === 'paused') return;
           nativeVideoTime = position;
-          if (seekCheck && position > seekCheck.target + 0.05 && reachedSeekTarget(seekCheck, position)) clearSeekCheck();
+          observeSeekClock(position);
           if (seekCheck) return;
         }
         // The native video can resume after waiting without another play event.
