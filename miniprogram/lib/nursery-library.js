@@ -9,48 +9,33 @@ const ALBUMS = [
   { id: 'sss-audio', title: '唱游电台', subtitle: 'Super Simple Songs', medium: '听儿歌' },
   { id: 'sss-video', title: '跟唱小剧场', subtitle: 'Super Simple Songs', medium: '看动画' }
 ];
-const FEED_ORIGIN = 'https://59.media.bornforthis.cn';
-const CACHE_KEY = 'brclio.sss-library.v1';
-const formats = { audio: ['hls', 'webm', 'm4a'], video: ['hls', 'mp4'] };
-const mimeTypes = { hls: 'application/vnd.apple.mpegurl', webm: 'audio/webm', m4a: 'audio/mp4', mp4: 'video/mp4' };
+const MEDIA_ORIGIN = 'https://media.bornforthis.cn';
+const CACHE_KEY = 'brclio.sss-singles.v2';
+const formats = { audio: ['webm', 'm4a'], video: ['mp4'] };
+const mimeTypes = { webm: 'audio/webm', m4a: 'audio/mp4', mp4: 'video/mp4' };
+const snapshot = require('../data/sss-snapshot');
+const singleIds = new Set(snapshot.map(row => row[0]));
 const originals = new Map(SONGS.map(song => [song.id, song]));
 let catalog;
 let request;
 let checkedCache = false;
 
-function validateMedia(kind, url, format) {
-  if (typeof url !== 'string' || !/^https:\/\/[^/\s]+\/\S+$/i.test(url) || !formats[kind].includes(format)) {
-    throw new Error('儿歌媒体地址或格式异常');
-  }
+function media(workId, kind, entry) {
+  if (!Array.isArray(entry) || !formats[kind].includes(entry[1])) throw new Error('儿歌媒体格式异常');
+  const [url, format] = entry;
+  if (url !== MEDIA_ORIGIN + '/originals/' + workId + '/' + kind + '.' + format) throw new Error('儿歌媒体地址异常');
+  return { url, format, mimeType: mimeTypes[format] };
 }
 
-function pairFeeds(audio, video) {
-  const works = new Map(), ids = new Set();
-  for (const [kind, feed] of [['audio', audio], ['video', video]]) {
-    if (!feed || feed.schema_version !== 1 || feed.media_type !== kind || !Array.isArray(feed.items) || feed.count !== feed.items.length) {
-      throw new Error('儿歌清单结构异常');
-    }
-    for (const item of feed.items) {
-      if (!item || typeof item.work_id !== 'string' || !item.work_id || typeof item.id !== 'string' || !item.id ||
-          item.media_type !== kind || typeof item.title !== 'string' || !item.title || ids.has(item.id)) {
-        throw new Error('儿歌清单条目异常');
-      }
-      validateMedia(kind, item.playback_url, item.format);
-      const work = works.get(item.work_id) || [item.work_id, item.title, item.category || '', item.song_type || '', 0, null, null];
-      const index = kind === 'audio' ? 5 : 6;
-      if (work[index]) throw new Error('同一作品的媒体重复');
-      work[index] = [item.playback_url, item.format];
-      ids.add(item.id);
-      works.set(item.work_id, work);
-    }
-  }
-  return Array.from(works.values());
-}
-
-function media(kind, entry) {
-  if (entry === null) return null;
-  validateMedia(kind, entry[0], entry[1]);
-  return { url: entry[0], format: entry[1], mimeType: mimeTypes[entry[1]] };
+function pairedRows(feed) {
+  if (!feed || feed.schema_version !== 1 || feed.base_url !== MEDIA_ORIGIN + '/' || !Array.isArray(feed.works) ||
+      feed.count !== singleIds.size || feed.count !== feed.works.length) throw new Error('儿歌清单结构异常');
+  return feed.works.map(work => {
+    if (!work || !work.audio || !work.video) throw new Error('儿歌配对记录异常');
+    const previous = getSong('sss-' + work.work_id);
+    return [work.work_id, work.title, work.category || '', 'single', previous ? previous.duration : 0,
+      [work.audio.playback_url, work.audio.format], [work.video.playback_url, work.video.format]];
+  });
 }
 
 function displayTitle(rawTitle) {
@@ -66,34 +51,31 @@ function displayTitle(rawTitle) {
 }
 
 function install(rows) {
-  const works = new Map(), audioSongs = [], videoSongs = [];
+  if (rows.length !== singleIds.size) throw new Error('曲库不完整');
+  const works = new Map(), songs = [];
   for (const row of rows) {
     const [workId, title, category, songType, duration, a, v] = row;
-    if (typeof workId !== 'string' || !workId || typeof title !== 'string' || !title || (!a && !v)) throw new Error('曲库记录无效');
+    if (!singleIds.has(workId) || typeof title !== 'string' || !title || songType !== 'single') throw new Error('曲库记录无效');
     const id = 'sss-' + workId;
     if (works.has(id)) throw new Error('曲库作品重复');
-    const audio = media('audio', a), video = media('video', v);
+    const audio = media(workId, 'audio', a), video = media(workId, 'video', v);
     const song = Object.assign({
       id, work_id: workId, title, displayTitle: displayTitle(title), category, songType, scene: songType, artist: 'Super Simple Songs',
-      duration: Number(duration) || 0, audio, video, url: audio ? audio.url : ''
+      duration: Number(duration) || 0, audio, video, url: audio.url
     }, getSssCover(title, category, workId));
     works.set(id, song);
-    if (audio) audioSongs.push(song);
-    if (video) videoSongs.push(song);
+    songs.push(song);
   }
-  // Both lists use the same works. Prefer individual songs to hour-long compilations on first entry.
-  const byType = (left, right) => Number(left.songType !== 'single') - Number(right.songType !== 'single');
-  catalog = { works, audioSongs: audioSongs.sort(byType), videoSongs: videoSongs.sort(byType) };
+  catalog = { works, songs };
 }
 
 function ready() {
-  if (!catalog) install(require('../data/sss-snapshot'));
+  if (!catalog) install(snapshot);
   return catalog;
 }
 
 function listSongs(albumId) {
-  if (albumId === 'sss-audio') return ready().audioSongs;
-  if (albumId === 'sss-video') return ready().videoSongs;
+  if (albumId === 'sss-audio' || albumId === 'sss-video') return ready().songs;
   return SONGS;
 }
 
@@ -101,22 +83,18 @@ function getSong(id) {
   return originals.get(id) || (typeof id === 'string' && id.startsWith('sss-') && ready().works.get(id)) || null;
 }
 
-function fetchFeed(platform, base, kind) {
+function fetchCatalog(platform, url) {
   return new Promise((resolve, reject) => {
     platform.request({
-      url: base + '/songs-' + kind + '.json', method: 'GET', timeout: 15000,
+      url, method: 'GET', timeout: 15000,
       success: response => response.statusCode === 200 ? resolve(response.data) : reject(new Error('HTTP ' + response.statusCode)),
       fail: reject
     });
+  }).then(feed => {
+    const rows = pairedRows(feed);
+    install(rows);
+    return rows;
   });
-}
-
-function fetchBothFeeds(platform) {
-  const fetchPair = base => Promise.all(['audio', 'video'].map(kind => fetchFeed(platform, base, kind)))
-    .then(([audio, video]) => pairFeeds(audio, video));
-  if (!config.webOrigin) return fetchPair(FEED_ORIGIN);
-  const proxyBase = config.webOrigin.replace(/\/$/, '') + '/api/nursery';
-  return fetchPair(proxyBase).catch(() => fetchPair(FEED_ORIGIN));
 }
 
 function loadLibrary(platform) {
@@ -125,21 +103,18 @@ function loadLibrary(platform) {
     checkedCache = true;
     try {
       const cached = platform.getStorageSync(CACHE_KEY);
-      if (Array.isArray(cached)) install(cached);
+      if (Array.isArray(cached) && cached.length) install(cached);
     } catch (_) { /* The bundled catalog remains available. */ }
   }
   if (!platform || !platform.request) return Promise.resolve(false);
   if (request) return request;
-  request = fetchBothFeeds(platform).then(rows => {
-    for (const row of rows) {
-      const previous = getSong('sss-' + row[0]);
-      row[4] = previous ? previous.duration : 0;
-    }
-    install(rows);
+  const direct = () => fetchCatalog(platform, MEDIA_ORIGIN + '/tracks.json');
+  const source = config.webOrigin ? fetchCatalog(platform, config.webOrigin.replace(/\/$/, '') + '/api/nursery/tracks.json').catch(direct) : direct();
+  request = source.then(rows => {
     try { platform.setStorageSync(CACHE_KEY, rows); } catch (_) { /* A cache write failure need not prevent playback. */ }
     return true;
   }).finally(() => { request = null; });
   return request;
 }
 
-module.exports = { ALBUMS, getSong, listSongs, loadLibrary, pairFeeds };
+module.exports = { ALBUMS, getSong, listSongs, loadLibrary };

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { verifyNurseryCovers, jpegDimensions } = require('../scripts/check-nursery-covers');
+const { verifyNurseryCovers, verifySssCovers, jpegDimensions } = require('../scripts/check-nursery-covers');
 const { SONGS } = require('../miniprogram/data/nursery-songs');
 
 test('all 47 songs have distinct generated art, correct mappings and a bounded local payload', () => {
@@ -12,6 +12,19 @@ test('all 47 songs have distinct generated art, correct mappings and a bounded l
     assert.equal(new URL(song.coverUrl).pathname, '/assets/nursery-covers/' + song.id + '.jpg');
     assert.equal(new URL(song.coverUrl).origin, 'https://pocket.bornforthis.cn');
     assert.equal(song.cover, '/nursery/assets/covers/' + song.id + '.jpg');
+  }
+});
+
+test('the 431 audio/video pairs resolve the same packaged ImageGen artwork by work', () => {
+  assert.ok(verifySssCovers({ web: false }) > 0);
+  const { listSongs } = require('../miniprogram/lib/nursery-library');
+  const audio = new Map(listSongs('sss-audio').map(song => [song.work_id, song]));
+  const video = listSongs('sss-video');
+  assert.equal(audio.size, 431);
+  assert.equal(video.length, 431);
+  for (const song of video) {
+    assert.equal(song.cover, audio.get(song.work_id).cover);
+    assert.equal(song.coverUrl, audio.get(song.work_id).coverUrl);
   }
 });
 

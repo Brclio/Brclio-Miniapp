@@ -1,7 +1,6 @@
 'use strict';
 
-// A compilation usually leads with its first song; the rest of its title often
-// lists other tracks, the channel or the length of the video.
+// Match artwork against the song name before the channel or performance credit.
 const themes = [
   [/\bapples?\b/i, 'apple'],
   [/\bbananas?\b/i, 'banana'],

@@ -7,5 +7,5 @@
 - `../nursery-lyrics-zh.json` 和 `../nursery-reviewed-phrases.json` 保存校订过的重复唱词，并收录 431 首单曲的双语稿中与本录音逐词吻合的短句。若原字幕将多句连在一起，按独立单曲中的连续词序核对整段译文。树梢大家庭合集的 17 段、两首循环混音、日语版，以及《Toodly Doodly Doo》的三个版本单独保留各自的演唱措辞。三个版本现有时间块内的 306、303、326 个词逐词与发布者歌词核对。
 - `../nursery-lyrics-sections.json` 按合集作品号记录已确认同一录音的插入区间，每项依次为来源单曲 ID、起点偏移毫秒、播放速率。36 部合集中 42 段《Toodly Doodly Doo》系列歌曲采用这些参数，分别有分布在音轨全段的至少五个声纹采样点通过匹配。
 - `../nursery-lyrics-en.json` 记录已和歌曲原词对照的英文听写修订，`../nursery-lyrics-unpaired-translations.json` 固定缺少对应中文轨道的既有离线翻译，以保证从同一份归档重建得到相同分包。
-- 生成器读取 Super Simple Songs 资料目录与部署清单中的作品审核 TSV，原版专辑按网易云歌曲 ID 读取固定的原始 LRC 快照 `../nursery-lyrics-original-lrc.json`。传入 `--lrc-cache` 可核对更新后的上游 LRC。启动参数见 `../prepare-nursery-lyrics.py`。生成的四个歌词分包可以直接随小程序使用。
+- 生成器按小程序曲库快照的 431 个精选单曲作品号读取 Super Simple Songs 归档。在 `--catalog` 传入单域名交付清单的 `tracks.json` 可核对所选作品。在 `--review` 传入审核 TSV 可交叉核对单曲名单。四个离线歌词分包只收录这批单曲。原版 47 首儿歌仍按网易云歌曲 ID 读取固定 LRC 快照 `../nursery-lyrics-original-lrc.json`。传入 `--lrc-cache` 可核对更新后的上游 LRC。启动参数见 `../prepare-nursery-lyrics.py`。
 - `partial` 表示已知有演唱未能确认，或存在尚未判定为间奏的长空档。用户可以跟读收录的唱句，空档期间没有活动歌词。

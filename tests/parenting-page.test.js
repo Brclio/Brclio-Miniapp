@@ -357,7 +357,7 @@ test('a failed bundled image falls back without changing playback or losing list
 
 test('SSS albums page and search the complete catalog; switching a paired work uses its retained position', () => {
   const h = host(), p = h.page;
-  assert.deepEqual(plain(p.data.albums).map(a => [a.id, a.count]), [['original', 47], ['sss-audio', 739], ['sss-video', 739]]);
+  assert.deepEqual(plain(p.data.albums).map(a => [a.id, a.count]), [['original', 47], ['sss-audio', 431], ['sss-video', 431]]);
   p.switchAlbum(event({ album: 'sss-audio' }));
   assert.equal(p.data.songs.length, 50);
   p.pageList(event({ delta: 1 }));
@@ -371,10 +371,13 @@ test('SSS albums page and search the complete catalog; switching a paired work u
   assert.equal(p.data.mediaKind, 'video');
   const video = p.data.videoNodes[0];
   assert.equal(video.start, 17);
-  assert.equal(video.url, 'https://4.media.bornforthis.cn/v/0lS9btv3GVk/index.m3u8');
+  assert.equal(video.url, 'https://media.bornforthis.cn/originals/0lS9btv3GVk/video.mp4');
   assert.deepEqual(h.calls.at(-1), ['video-play', 'song-video-' + video.token]);
   const fireVideo = (type, detail) => p.onVideoEvent({ type, detail, currentTarget: { dataset: { token: video.token } } });
-  fireVideo('play', {}); fireVideo('timeupdate', { currentTime: 22, duration: 326 });
+  fireVideo('play', {});
+  fireVideo('timeupdate', { currentTime: 17.25, duration: 326 });
+  h.advance(4800);
+  fireVideo('timeupdate', { currentTime: 22, duration: 326 });
   assert.match(p.onShareAppMessage().path, /song=sss-0lS9btv3GVk&album=sss-video$/);
   p.switchMedium();
   assert.equal(h.manager.startTime, 22);
@@ -385,14 +388,24 @@ test('SSS albums page and search the complete catalog; switching a paired work u
 });
 
 test('a shared video opens in its own album and waits for the listener', () => {
-  const h = host({ query: { album: 'sss-video', song: 'sss-cFwWLLbHC1g' } });
-  assert.equal(h.page.data.currentSong.work_id, 'cFwWLLbHC1g');
+  const h = host({ query: { album: 'sss-video', song: 'sss-BcxMAA32nbM' } });
+  assert.equal(h.page.data.currentSong.work_id, 'BcxMAA32nbM');
   assert.equal(h.page.data.album, 'sss-video');
   assert.equal(h.page.data.mediaKind, 'video');
   assert.equal(h.page.data.videoNodes.length, 0);
   assert.equal(h.sources.length, 0);
   h.page.togglePlayback();
-  assert.match(h.page.data.videoNodes[0].url, /^https:\/\/31\.media\./);
+  assert.equal(h.page.data.videoNodes[0].url, 'https://media.bornforthis.cn/originals/BcxMAA32nbM/video.mp4');
+  h.cleanup();
+});
+
+test('an unavailable shared compilation shows an explanation and selects the first single without autoplay', async () => {
+  const h = host({ query: { album: 'sss-video', song: 'sss-cFwWLLbHC1g' } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.toasts.at(-1).title, '这首歌已不在精选曲库中');
+  assert.equal(h.page.data.currentSong.songType, 'single');
+  assert.equal(h.page.data.mediaKind, 'video');
+  assert.equal(h.sources.length, 0);
   h.cleanup();
 });
 
@@ -473,14 +486,14 @@ test('player search deduplicates paired works across albums and selects a format
     assert.match(template.slice(0, template.indexOf('class="media-display"')), new RegExp('data-picker="' + mode + '" bindtap="openPicker"'));
   }
   p.openPicker(event({ picker: 'search' }));
-  assert.equal(p.data.pickerCount, 47 + 739);
+  assert.equal(p.data.pickerCount, 47 + 431);
   assert.equal(p.data.pickerPage, 1);
   assert.equal(p.data.pickerRows.length, 25);
   p.turnPickerPage(event({ delta: 1 }));
   assert.equal(p.data.pickerPage, 2);
-  p.searchLibrary(input('Treetop Family'));
+  p.searchLibrary(input('Five Little'));
   assert.ok(p.data.pickerCount > 2);
-  assert.ok(p.data.pickerRows.slice(0, 2).every(item => item.title.startsWith('Treetop Family')));
+  assert.ok(p.data.pickerRows.slice(0, 2).every(item => item.title.startsWith('Five Little')));
   p.searchLibrary(input('  aPpLes 10  '));
   assert.equal(p.data.pickerPage, 1);
   const match = p.data.pickerRows.find(item => item.id === 'sss-0lS9btv3GVk');
@@ -502,7 +515,7 @@ test('player search deduplicates paired works across albums and selects a format
   assert.equal(p.data.pickerCount, 0);
   assert.deepEqual(h.audio.getState().queue, matches);
   p.clearLibrarySearch();
-  assert.equal(p.data.pickerCount, 786);
+  assert.equal(p.data.pickerCount, 478);
   p.closeOverlay();
   assert.equal(p.data.currentSong.id, match.id);
   h.cleanup();

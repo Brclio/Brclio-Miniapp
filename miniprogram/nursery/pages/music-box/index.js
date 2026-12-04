@@ -9,7 +9,7 @@ const LANGUAGES = [{ id: 'both', title: '中英文' }, { id: 'zh', title: '仅�
 const LANG_KEY = 'brclio.nursery.lyric-language.v1';
 const ALL = { id: 'all', title: '全部' }, FAVORITES = { id: 'favorites', title: '已收藏' };
 const ORIGINAL_SCENES = [ALL, { id: 'active', title: '蹦跳时光' }, { id: 'sleep', title: '睡前轻听' }, FAVORITES];
-const SSS_SCENES = [ALL, { id: 'single', title: '单曲' }, { id: 'compilation', title: '合集' }, FAVORITES];
+const SSS_SCENES = [ALL, FAVORITES];
 const PAGE_SIZE = 50;
 const PICKER_PAGE_SIZE = 25;
 const LYRIC_PAGE_SIZE = 100;
@@ -79,7 +79,14 @@ Page({
           const target = albumFor(fetched, options.album === 'sss-video' ? 'video' : 'audio');
           this.setData({ album: target, scenes: scenesFor(target), scene: 'all' });
           choose(fetched, target, 'all');
+        } else if (/^sss-[A-Za-z0-9_-]{11}$/.test(options.song)) {
+          wx.showToast({ title: '这首歌已不在精选曲库中', icon: 'none' });
         }
+      });
+    }
+    if (state.pendingSongId) {
+      loading.then(() => {
+        if (this._alive && !this._touched && !this._audio.getState().currentSong) choose(null, album, scene);
       });
     }
     this._unsubscribe = this._audio.subscribe(next => this.applyAudioState(next));
@@ -307,7 +314,7 @@ Page({
     const offset = (pageNumber - 1) * PAGE_SIZE;
     const songs = matches.slice(offset, offset + PAGE_SIZE).map(song => {
       const selected = currentSong.id === song.id && (album === 'sss-video') === (mediaKind === 'video');
-      return { id: song.id, title: titleFor(song), cover: song.cover, sceneLabel: song.work_id && song.songType === 'compilation' && song.category !== '长篇合集' ? song.category + ' · 合集' : song.category || (song.scene === 'sleep' ? '睡前轻听' : '蹦跳儿歌'),
+      return { id: song.id, title: titleFor(song), cover: song.cover, sceneLabel: song.category || (song.scene === 'sleep' ? '睡前轻听' : '蹦跳儿歌'),
         durationText: song.duration ? clock(song.duration) : '', favorite: saved.has(song.id), selected, playing: selected && isPlaying };
     });
     this._visibleIds = matches.map(song => song.id);

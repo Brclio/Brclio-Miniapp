@@ -1,16 +1,52 @@
 // The native snapshot is the allowlist. Live feed changes cannot introduce new proxy targets.
 import catalog from '../miniprogram/data/sss-snapshot.js';
 
+export const nurseryOrigin = 'https://media.bornforthis.cn';
 const files = new Map();
 const maxCachedVideoBytes = 25 * 1024 * 1024;
-for (const [id, , , , , audio, video] of catalog) {
+for (const [id, , , songType, , audio, video] of catalog) {
+  if (songType !== 'single' || !/^[\w-]{11}$/.test(id)) continue;
   for (const [kind, item] of [['audio', audio], ['video', video]]) {
     if (!item) continue;
     const [url, format] = item;
     if (kind === 'audio' ? !['webm', 'm4a'].includes(format) : format !== 'mp4') continue;
+    if (url !== nurseryOrigin + '/originals/' + id + '/' + kind + '.' + format) continue;
     const type = format === 'm4a' ? 'audio/mp4' : kind + '/' + format;
-    files.set('/api/nursery/media/' + id + '/' + kind + '.' + format, { url, type });
+    files.set('/api/nursery/media/' + id + '/' + kind + '.' + format, { id, url, type });
   }
+}
+
+export function validNurseryTracks(data) {
+  if (data?.schema_version !== 1 || data.base_url !== nurseryOrigin + '/' || !Array.isArray(data.works) ||
+      !data.count || data.count !== data.works.length || data.count !== catalog.length) return false;
+  const ids = new Set();
+  for (const work of data.works) {
+    if (typeof work?.work_id !== 'string' || ids.has(work.work_id) || typeof work.title !== 'string' || !work.title.trim() || typeof work.category !== 'string') return false;
+    ids.add(work.work_id);
+    for (const kind of ['audio', 'video']) {
+      const item = work[kind];
+      const file = files.get('/api/nursery/media/' + work.work_id + '/' + kind + '.' + item?.format);
+      if (!file || item.playback_url !== file.url || item.mime_type !== file.type ||
+          item.path !== 'originals/' + work.work_id + '/' + kind + '.' + item.format) return false;
+    }
+  }
+  return true;
+}
+
+async function fetchMediaFile(file, options) {
+  const first = await fetch(file.url, options);
+  if (first.status !== 307) return first;
+  await first.body?.cancel();
+  // Large MP4s on the official site have a per-work release URL, followed by GitHub's signed asset URL.
+  const release = 'https://github.com/BrclioData/brclio-sss-singles-431/releases/download/originals-v1/' + file.id + '.mp4';
+  if (file.type !== 'video/mp4' || first.headers.get('Location') !== release) throw new Error('invalid media redirect');
+  const second = await fetch(release, options);
+  if (second.status !== 302) return second;
+  await second.body?.cancel();
+  const target = new URL(second.headers.get('Location'));
+  if (target.origin !== 'https://release-assets.githubusercontent.com' || target.username || target.password || target.hash ||
+      !/^\/github-production-release-asset\/1483412507\/[a-f0-9-]{36}$/.test(target.pathname)) throw new Error('invalid release asset redirect');
+  return fetch(target.href, options);
 }
 
 function errorResponse(request, status, message, headers = {}) {
@@ -112,12 +148,12 @@ async function streamMedia(request, file, raw, range, lookup) {
   if (range && method === 'GET') headers.Range = 'bytes=' + range[1] + '-' + range[2];
   let upstream;
   try {
-    upstream = await fetch(file.url, { method, headers, redirect: 'manual', signal: request.signal });
+    upstream = await fetchMediaFile(file, { method, headers, redirect: 'manual', signal: request.signal });
     let sizeProbe = false;
     if (method === 'HEAD' && upstream.status === 200 && byteCount(upstream.headers.get('Content-Length')) === null) {
       // These hosts may omit the representation length on HEAD but provide it on GET.
       await upstream.body?.cancel();
-      upstream = await fetch(file.url, { method: 'GET', headers: { ...headers, Range: 'bytes=0-0' }, redirect: 'manual', signal: request.signal });
+      upstream = await fetchMediaFile(file, { method: 'GET', headers: { ...headers, Range: 'bytes=0-0' }, redirect: 'manual', signal: request.signal });
       sizeProbe = true;
     }
     const contentRange = upstream.headers.get('Content-Range') || '';

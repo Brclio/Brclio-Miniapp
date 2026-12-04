@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Regenerate the checked-in lyric subpackages from the same-work archive and timed LRCs.
 
-Usage: python3 scripts/prepare-nursery-lyrics.py --archive PATH --review PATH_TO_TSV
+Usage: python3 scripts/prepare-nursery-lyrics.py --archive PATH [--catalog PATH_TO_TRACKS_JSON]
+The checked-in player snapshot selects the works. --catalog verifies that its
+IDs match the paired production feed. --review accepts the single-song audit TSV.
 Optional --lrc-cache DIR reuses NetEase API responses named SONG_ID.json.
 The normal app build uses only the generated modules.
 """
@@ -249,10 +251,26 @@ def translate(archive, texts):
     return dict(zip(texts, result))
 
 
-def prepare_sss(archive, review):
-    with review.open(encoding='utf-8-sig') as source:
-        ids = {r['work_id'] for r in csv.DictReader(source, delimiter='\t')
-               if r['song_type'] in ('single', 'compilation')}
+def active_singles(catalog, review):
+    source = "console.log(JSON.stringify(require('./miniprogram/data/sss-snapshot')))"
+    snapshot = json.loads(subprocess.check_output(['node', '-e', source], cwd=ROOT))
+    ids = {r[0] for r in snapshot if r[3] == 'single'}
+    if not ids or len(ids) != len(snapshot):
+        raise ValueError('Player snapshot must contain unique singles only')
+    if catalog:
+        feed = json.loads(catalog.read_text())
+        works = feed['works']
+        if feed['schema_version'] != 1 or feed['count'] != len(works) or len(works) != len(ids) or {w['work_id'] for w in works} != ids:
+            raise ValueError('Paired production catalog differs from player snapshot')
+    if review:
+        with review.open(encoding='utf-8-sig') as source:
+            singles = {r['work_id'] for r in csv.DictReader(source, delimiter='\t') if r['song_type'] == 'single'}
+        if ids != singles:
+            raise ValueError('Single-song audit differs from player snapshot')
+    return ids
+
+
+def prepare_sss(archive, ids):
     folders = {folder.name[-12:-1]: folder for folder in (archive / '资料/作品').glob('*/*')
                if folder.name[-12:-1] in ids}
     if set(folders) != ids:
@@ -355,19 +373,6 @@ def prepare_sss(archive, review):
         if id not in confirmed and (long_gap or id in {'FejjRyuOcYw', 'nrrA9j51tQ0'}
                                     or (id in flagged and (not published or id == '7jS9ObvOrZQ'))):
             partial.add(id)
-    # The same performance also appears inside compilations. These offsets and
-    # rates were verified at multiple locations throughout each whole recording.
-    sections = json.loads((OVERRIDES.parent / 'nursery-lyrics-sections.json').read_text())
-    for id, recordings in sections.items():
-        for donor, offset, rate in recordings:
-            mapped = [[round(a * rate + offset), min(durations[id], round(b * rate + offset)), e, z]
-                      for a, b, e, z in tracks[donor] if 0 <= round(a * rate + offset) < durations[id]]
-            if not mapped:
-                raise ValueError(f'Missing recording section for {id}: {donor}')
-            first = max(0, mapped[0][0] - 2500, offset)
-            last = min(durations[id], mapped[-1][1] + 3000, round(durations[donor] * rate + offset))
-            surrounding = [row for row in tracks[id] if row[1] <= first or row[0] >= last]
-            tracks[id] = normalize(surrounding + mapped)
     print(f'{len(tracks)} SSS works, {used_publisher} with publisher English, {len(partial)} partial')
     return tracks, partial
 
@@ -474,14 +479,15 @@ def write_pack(path, tracks, partial):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', required=True, type=Path)
-    parser.add_argument('--review', required=True, type=Path)
+    parser.add_argument('--catalog', type=Path)
+    parser.add_argument('--review', type=Path)
     parser.add_argument('--lrc-cache', type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         cache = args.lrc_cache or Path(tmp)
         cache.mkdir(parents=True, exist_ok=True)
         originals = original_lyrics(cache)
-        sss, partial = prepare_sss(args.archive, args.review)
+        sss, partial = prepare_sss(args.archive, active_singles(args.catalog, args.review))
         write_pack(APP / 'nursery/original-lyrics.js', originals, set())
         for k, suffix in enumerate('abcd'):
             shard = {id: rows for id, rows in sss.items() if sum(map(ord, id)) % 4 == k}

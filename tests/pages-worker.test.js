@@ -4,28 +4,54 @@ const fs = require('node:fs');
 const path = require('node:path');
 const load = import('../web/pages-worker.mjs');
 
-test('nursery proxy sends only two public GETs without caller headers or query parameters', async t => {
+function pairedFeed() {
+  const works = require('../miniprogram/data/sss-snapshot').map(([work_id, title, category, , , audio, video]) => {
+    const work = { work_id, title, category };
+    for (const [kind, [playback_url, format]] of [['audio', audio], ['video', video]]) {
+      work[kind] = { playback_url, format, path: new URL(playback_url).pathname.slice(1), mime_type: format === 'm4a' ? 'audio/mp4' : kind + '/' + format };
+    }
+    return work;
+  });
+  return { schema_version: 1, base_url: 'https://media.bornforthis.cn/', count: works.length, works };
+}
+
+test('paired and legacy nursery feeds read the same complete public catalog without forwarding caller inputs', async t => {
   const worker = (await load).createPagesWorker();
   const calls = [];
+  const supplied = pairedFeed();
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     calls.push({ url, options });
-    const kind = url.endsWith('audio.json') ? 'audio' : 'video';
-    return Response.json({ schema_version: 1, media_type: kind, count: 1, items: [{ id: kind }] }, {
+    return Response.json(supplied, {
       headers: { 'Set-Cookie': 'upstream=private', 'X-Private': 'upstream' }
     });
   });
-  for (const kind of ['audio', 'video']) {
-    const endpoint = 'https://pocket.example/api/nursery/songs-' + kind + '.json';
+  for (const kind of ['tracks', 'audio', 'video']) {
+    const endpoint = 'https://pocket.example/api/nursery/' + (kind === 'tracks' ? kind : 'songs-' + kind) + '.json';
     const response = await worker.fetch(new Request(endpoint + '?url=https://example.org/file&token=secret', {
       headers: { Authorization: 'Bearer secret', Cookie: 'test=private', Range: 'bytes=1-8' }
     }), {});
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).media_type, kind);
+    const feed = await response.json();
+    if (kind === 'tracks') assert.deepEqual(feed, supplied);
+    else {
+      assert.equal(feed.media_type, kind);
+      assert.equal(feed.count, 431);
+      assert.equal(feed.single_count, feed.count);
+      assert.equal(feed.compilation_count, 0);
+      assert.deepEqual(feed.items.map(item => item.work_id), supplied.works.map(work => work.work_id));
+      assert.deepEqual(feed.items.map(item => item.original_playback_url), supplied.works.map(work => work[kind].playback_url));
+      for (const item of feed.items) {
+        assert.equal(item.playback_url, 'https://pocket.bornforthis.cn/api/nursery/media/' + item.work_id + '/' + kind + '.' + item.format + '?v=1');
+        assert.equal(item.media_type, kind);
+        assert.equal(item.song_type, 'single');
+        assert.equal(item.id, kind === 'audio' ? 'a/' + item.work_id + '-' + item.format : 'v/' + item.work_id);
+      }
+    }
     assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300');
     assert.equal(response.headers.get('Set-Cookie'), null);
     assert.equal(response.headers.get('X-Private'), null);
     const call = calls.at(-1);
-    assert.equal(call.url, 'https://59.media.bornforthis.cn/songs-' + kind + '.json');
+    assert.equal(call.url, 'https://media.bornforthis.cn/tracks.json');
     assert.deepEqual(call.options.headers, { Accept: 'application/json' });
     assert.equal(call.options.redirect, 'manual');
     const denied = await worker.fetch(new Request(endpoint, { method: 'POST' }), {});
@@ -34,18 +60,28 @@ test('nursery proxy sends only two public GETs without caller headers or query p
   }
   const unknown = await worker.fetch(new Request('https://pocket.example/api/nursery/songs-extra.json'), {});
   assert.equal(unknown.status, 404);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
 });
 
 test('nursery proxy rejects upstream failures and incorrect JSON without caching them', async t => {
   const worker = (await load).createPagesWorker();
+  const feed = pairedFeed();
+  const damage = change => () => {
+    const bad = structuredClone(feed);
+    change(bad);
+    return Response.json(bad);
+  };
   const replies = [
     () => { throw new Error('offline'); },
     () => new Response('maintenance', { status: 503 }),
     () => Response.redirect('https://example.org/unlisted-feed'),
     () => new Response('<html>'),
     () => Response.json({ schema_version: 1, media_type: 'video', count: 0, items: [] }),
-    () => Response.json({ schema_version: 1, media_type: 'audio', count: 1, items: [] })
+    damage(v => { v.works.pop(); v.count--; }),
+    damage(v => { v.works[1] = v.works[0]; }),
+    damage(v => { v.works[0].video = null; }),
+    damage(v => { v.works[0].video.playback_url = v.works[1].video.playback_url; }),
+    damage(v => { v.works[0].audio.playback_url = 'https://other.example/originals/0lS9btv3GVk/audio.webm'; })
   ];
   t.mock.method(globalThis, 'fetch', async () => replies.shift()());
   while (replies.length) {
@@ -161,9 +197,9 @@ test('nursery media only forwards the exact identity-free URL for a registered d
     });
   });
   for (const [id, name, url, type] of [
-    ['0lS9btv3GVk', 'audio.webm', 'https://4.media.bornforthis.cn/a/0lS9btv3GVk-webm/file.webm', 'audio/webm'],
-    ['Po32PQoPcMI', 'video.mp4', 'https://1.media.bornforthis.cn/v/Po32PQoPcMI/file.mp4', 'video/mp4'],
-    ['PIWYVP6hBEM', 'audio.m4a', 'https://5.media.bornforthis.cn/a/PIWYVP6hBEM-m4a/file.m4a', 'audio/mp4']
+    ['0lS9btv3GVk', 'audio.webm', 'https://media.bornforthis.cn/originals/0lS9btv3GVk/audio.webm', 'audio/webm'],
+    ['Po32PQoPcMI', 'video.mp4', 'https://media.bornforthis.cn/originals/Po32PQoPcMI/video.mp4', 'video/mp4'],
+    ['PIWYVP6hBEM', 'audio.m4a', 'https://media.bornforthis.cn/originals/PIWYVP6hBEM/audio.m4a', 'audio/mp4']
   ]) {
     const endpoint = 'https://pocket.example/api/nursery/media/' + id + '/' + name + '?url=https://other.example';
     for (const method of ['GET', 'HEAD']) {
@@ -185,6 +221,45 @@ test('nursery media only forwards the exact identity-free URL for a registered d
   const badMethod = await worker.fetch(new Request('https://pocket.example/api/nursery/media/0lS9btv3GVk/audio.webm', { method: 'POST' }), {});
   assert.equal(badMethod.status, 405);
   assert.equal(calls.length, 6);
+});
+
+test('large videos follow only their official release and its signed asset while preserving byte ranges', async t => {
+  const worker = (await load).createPagesWorker();
+  const id = 'wOVgRdravlo';
+  const endpoint = 'https://pocket.example/api/nursery/media/' + id + '/video.mp4?url=https://other.example';
+  const media = 'https://media.bornforthis.cn/originals/' + id + '/video.mp4';
+  const release = 'https://github.com/BrclioData/brclio-sss-singles-431/releases/download/originals-v1/' + id + '.mp4';
+  const asset = 'https://release-assets.githubusercontent.com/github-production-release-asset/1483412507/b59b386e-f41a-4e7e-a981-738a05dd070b?sig=upstream';
+  let redirects, calls;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url);
+    assert.equal(options.redirect, 'manual');
+    assert.deepEqual(options.headers, { 'Accept-Encoding': 'identity', Range: 'bytes=5-6' });
+    if (redirects.length) return Response.redirect(...redirects.shift());
+    return new Response('fg', { status: 206, headers: {
+      'Content-Range': 'bytes 5-6/9', 'Content-Length': '2', 'Content-Type': 'application/octet-stream'
+    } });
+  });
+  const play = () => worker.fetch(new Request(endpoint, { headers: { Range: 'bytes=5-6', Authorization: 'Bearer private', Cookie: 'session=private' } }), {});
+  redirects = [[release, 307], [asset, 302]];
+  calls = [];
+  const res = await play();
+  assert.equal(res.status, 206);
+  assert.equal(res.headers.get('Content-Type'), 'video/mp4');
+  assert.equal(await res.text(), 'fg');
+  assert.deepEqual(calls, [media, release, asset]);
+  for (const [chain, expected] of [
+    [[[release.replace(id, '0lS9btv3GVk'), 307]], [media]],
+    [[[release.replace('BrclioData', 'other'), 307]], [media]],
+    [[[release, 307], [asset.replace('1483412507', '1234'), 302]], [media, release]],
+    [[[release, 307], ['https://private.example/file', 302]], [media, release]],
+    [[[release, 307], [asset, 302], ['https://private.example/file', 302]], [media, release, asset]]
+  ]) {
+    calls = [];
+    redirects = chain;
+    assert.equal((await play()).status, 502);
+    assert.deepEqual(calls, expected);
+  }
 });
 
 test('nursery media synthesizes bounded, open-ended and suffix ranges and cancels an ignored Range', async t => {

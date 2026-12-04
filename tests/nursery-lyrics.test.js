@@ -73,7 +73,7 @@ test('each snapshot work resolves both lyric languages through one registered su
       assert.doesNotMatch(line.zh, /Wi,wo也|^号曰[.。]?$|鸡巴|阴茎|勃起|混蛋|法克|半天会议|吃屎|互联网档案馆|\\fn华文楷体|口交|交配|鸡鸡|杀人歌|杀人案|杀死五个金戒指|大毒窟|内阴蛛|内脏蜘蛛|唱畜生|弯曲的大麻|春色的处女|泡菜码头|\[音乐\]/i);
       assert.doesNotMatch(line.en, /\b(?:slay|slaying|six-ski|pickery|foreign)\b/i);
       assert.doesNotMatch(line.zh, /([^\d，。,.！、]{3,9})\1{7,}|(.)\2{15,}/);
-      assert.doesNotMatch(line.zh, /直言不讳|伏特加|杜迪|口吐|滑动了一颗子弹|梨树上的子弹|欢呼[,，、 ]+欢呼[,，、 ]+欢呼/);
+      assert.doesNotMatch(line.zh, /[\uE000-\uF8FF]|腾讯|微博|蜘蛛鱼|直言不讳|伏特加|杜迪|口吐|滑动了一颗子弹|梨树上的子弹|欢呼[,，、 ]+欢呼[,，、 ]+欢呼/);
       if (/\b(?:t[oa]o[dt](?:al|il|i)?ly|dood(?:al|il)?ly|[to]odly)\b/i.test(line.en)) {
         assert.match(line.zh, /嘟哩|呜哩/, line.en);
         assert.doesNotMatch(line.zh, /狂欢|胡说八道|恶作剧|欢呼|喷洒|杜迪/);
@@ -117,20 +117,15 @@ test('every phrase of Toodly Doodly Doo follows all six cumulative verses', asyn
   }
 });
 
-test('each verified compilation section preserves its complete bilingual source recording', async () => {
+test('the four offline lyric packages contain exactly the 431 current singles', async () => {
   const api = playerLyrics();
-  const sections = require('../scripts/nursery-lyrics-sections.json');
-  for (const [target, portions] of Object.entries(sections)) {
-    const { lines } = await api.loadLyrics({ id: 'sss-' + target });
-    const byTime = new Map(Array.from(lines, row => [Math.round(row.start * 1000), row]));
-    for (const [work, offset, rate] of portions) {
-      const recording = await api.loadLyrics({ id: 'sss-' + work });
-      for (const source of recording.lines) {
-        const stamp = Math.round(Math.round(source.start * 1000) * rate + offset);
-        const row = byTime.get(stamp);
-        assert.ok(row && row.en === source.en && row.zh === source.zh, target + ' / ' + work + ' / ' + stamp);
-      }
-    }
+  const packages = [...'abcd'].map(suffix => require('../miniprogram/nursery-lyrics-' + suffix + '/data.js'));
+  const shipped = packages.flatMap(pkg => Object.keys(pkg.tracks)).sort();
+  assert.equal(shipped.length, 431);
+  assert.deepEqual(shipped, snapshot.map(row => row[0]).sort());
+  assert.deepEqual(packages.flatMap(pkg => pkg.partial).sort(), ['FejjRyuOcYw', 'nrrA9j51tQ0']);
+  for (const retired of ['cFwWLLbHC1g', '0m73sAV-I2c', '_K_7yDfi5og']) {
+    assert.equal((await api.loadLyrics({ id: 'sss-' + retired })).lines.length, 0);
   }
 });
 
@@ -138,11 +133,10 @@ test('publisher lyrics keep sung syllables and distinguish sleighs and pirates f
   const api = playerLyrics();
   const cases = [
     ['BcxMAA32nbM', 20.921, /toodly doodly doo/i, /嘟哩/],
-    ['-uhOONQ3B84', 1633.54, /sleighing song/i, /雪橇歌/],
-    ['dEO-AlXFJl8', 1216.28, /see a sleigh/i, /雪橇/],
-    ['_K_7yDfi5og', 2764.3, /Hickory dickory dock/i, /钟儿响/],
-    ['LLgTFZP3IQQ', 135.966, /animal alphabet/i, /动物字母歌/],
-    ['y0G6yTVCs3s', 639.18, /arr, matey/i, /啊哈，伙计/]
+    ['4YBGRGBj7_w', 26.179, /sleighing song/i, /雪橇歌/],
+    ['QYyhDvuq8_Y', 15.1, /partridge in a pear/i, /鹧鸪/],
+    ['HGgsklW-mtg', 6.889, /Hickory dickory dock/i, /钟儿响/],
+    ['SZLXLjKHb1M', 107.279, /arr matey/i, /啊哈，伙计/]
   ];
   for (const [id, start, english, chinese] of cases) {
     const { lines } = await api.loadLyrics({ id: 'sss-' + id });
@@ -153,23 +147,26 @@ test('publisher lyrics keep sung syllables and distinguish sleighs and pirates f
   }
 });
 
-test('Treetop Family starts with two distinct sung phrases after the opening jingle', async () => {
-  const { lines } = await playerLyrics().loadLyrics({ id: 'sss-cFwWLLbHC1g' });
-  assert.equal(lines.length, 595);
-  assert.equal(lines[0].start, 8.125);
-  assert.equal(lines[0].zh, '爬上去，爬下来，四处爬一爬。');
-  assert.equal(lines[1].start, 11.725);
-  assert.equal(lines[1].zh, '来认识我的树梢大家庭吧！');
-  assert.ok(lines.every(line => line.en.length < 86));
+test('the extended versions retain every timed repetition of the same song', async () => {
+  const api = playerLyrics();
+  for (const [id, size, repeats] of [['RlG-QEwnLD8', 52, 11], ['frDB0McZYmc', 19, 13]]) {
+    const { lines, partial } = await api.loadLyrics({ id: 'sss-' + id });
+    assert.equal(partial, false);
+    assert.equal(lines.length, size * repeats);
+    for (let i = size; i < lines.length; i++) {
+      assert.equal(lines[i].en, lines[i % size].en);
+      assert.equal(lines[i].zh, lines[i % size].zh);
+    }
+  }
 });
 
-test('a compound subtitle scrolls through phrases at the original word timestamps', async () => {
-  const { lines } = await playerLyrics().loadLyrics({ id: 'sss-0m73sAV-I2c' });
-  const verse = lines.filter(line => line.start >= 2059.04 && line.start < 2069.22);
-  assert.deepEqual(Array.from(verse, line => [line.start, line.en]), [
-    [2059.04, 'This is my happy song.'],
-    [2062.04, 'I like to sing it all day long.'],
-    [2065.079, "I'll teach you the words, then you can sing along."]
+test('a compound subtitle in the walking ants single follows the original word times', async () => {
+  const { lines } = await playerLyrics().loadLyrics({ id: 'sss-2S__fbCGwOM' });
+  const verse = lines.filter(line => line.start >= 64.94 && line.start < 75.46);
+  assert.deepEqual(Array.from(verse, line => [line.start, line.en, line.zh]), [
+    [64.94, 'The little one stops to climb a tree', '最小的那只停下来爬树。'],
+    [67.28, 'And they all go marching down to the ground', '它们排着队，一路钻进地下。'],
+    [71.58, 'To get out of the rain, boom, boom, boom', '快去躲雨，咚咚咚！']
   ]);
 });
 

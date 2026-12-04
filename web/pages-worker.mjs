@@ -2,9 +2,11 @@
 // Native miniapp accounts use their own private GitHub repositories.
 import { proxyAccount } from './account-proxy.mjs';
 import { pronounceWord } from './lingotiles-audio.mjs';
-import { nurseryMedia } from './nursery-media.mjs';
+import miniProgramConfig from '../miniprogram/config.js';
+import { nurseryMedia, nurseryOrigin, validNurseryTracks } from './nursery-media.mjs';
 
 const nurseryFeeds = new Map([
+  ['/api/nursery/tracks.json', 'tracks'],
   ['/api/nursery/songs-audio.json', 'audio'],
   ['/api/nursery/songs-video.json', 'video']
 ]);
@@ -14,7 +16,7 @@ async function nurseryFeed(method, kind) {
     return Response.json({ error: 'method_not_allowed' }, { status: 405, headers: { Allow: 'GET', 'Cache-Control': 'no-store' } });
   }
   try {
-    const upstream = await fetch('https://59.media.bornforthis.cn/songs-' + kind + '.json', {
+    const upstream = await fetch(nurseryOrigin + '/tracks.json', {
       headers: { Accept: 'application/json' },
       redirect: 'manual',
       signal: AbortSignal.timeout(10000),
@@ -22,10 +24,19 @@ async function nurseryFeed(method, kind) {
     });
     if (upstream.status !== 200) throw new Error('upstream_status');
     const data = await upstream.json();
-    if (data?.schema_version !== 1 || data.media_type !== kind || !Array.isArray(data.items) || data.count !== data.items.length) {
-      throw new Error('invalid_feed');
-    }
-    return Response.json(data, { headers: { 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' } });
+    if (!validNurseryTracks(data)) throw new Error('invalid_feed');
+    // Older WeChat packages request separate v1 feeds and use the original media IDs.
+    // The v1 player compares its source to the bare recovery URL after an error.
+    const feed = kind === 'tracks' ? data : {
+      schema_version: 1, media_type: kind, count: data.count, single_count: data.count, compilation_count: 0,
+      items: data.works.map(work => ({
+        ...work[kind], work_id: work.work_id, title: work.title, category: work.category, song_type: 'single', media_type: kind,
+        original_playback_url: work[kind].playback_url,
+        playback_url: miniProgramConfig.webOrigin + '/api/nursery/media/' + work.work_id + '/' + kind + '.' + work[kind].format + '?v=1',
+        id: kind === 'audio' ? 'a/' + work.work_id + '-' + work.audio.format : 'v/' + work.work_id
+      }))
+    };
+    return Response.json(feed, { headers: { 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' } });
   } catch {
     return Response.json({ error: 'nursery_feed_unavailable' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
   }
