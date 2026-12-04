@@ -37,7 +37,8 @@ export function createNurseryHls(segmentSizes) {
     const raw = isPlaylist ? null : request.headers.get('Range');
     const range = raw === null ? null : rangeOf(raw, size);
     if (raw !== null && !range) return reject(request, 416, 'range_not_satisfiable', { 'Accept-Ranges': 'bytes', 'Content-Range': 'bytes */' + size });
-    const headers = { 'Content-Type': isPlaylist ? playlistType : segmentType, 'Cache-Control': 'public, max-age=' + (isPlaylist ? 300 : 86400), 'X-Content-Type-Options': 'nosniff' };
+    const headers = { 'Content-Type': isPlaylist ? playlistType : segmentType, 'Cache-Control': 'public, max-age=' + (isPlaylist ? 300 : 86400),
+      'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Range, Content-Length' };
     const status = range ? 206 : 200;
     if (!isPlaylist) {
       headers['Accept-Ranges'] = 'bytes';

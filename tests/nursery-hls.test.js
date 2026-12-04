@@ -48,6 +48,7 @@ test('published VOD playlists keep all segment URLs on pocket while forbidding f
   assert.equal(actual.status,200);
   assert.equal(await actual.text(),playlist);
   assert.equal(actual.headers.get('Content-Type'),hdr['Content-Type']);
+  assert.equal(actual.headers.get('Access-Control-Allow-Origin'),'*');
   while(replies.length) assert.equal((await serve(get(path),path)).status,502);
 });
 
@@ -68,6 +69,7 @@ test('TS byte ranges work with both a static server ignoring Range and a native 
   for(let i=0;i<2;i++){
     const r=await serve(get(path,'GET','bytes=4-5'),path);
     assert.equal(r.status,206);
+    assert.equal(r.headers.get('Access-Control-Allow-Origin'),'*');
     assert.equal(r.headers.get('Content-Range'),'bytes 4-5/12');
     assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[4,5]);
   }

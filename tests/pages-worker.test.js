@@ -15,6 +15,21 @@ function pairedFeed() {
   return { schema_version: 1, base_url: 'https://media.bornforthis.cn/', count: works.length, works };
 }
 
+test('every selected single has a published compatibility file and each streaming work has segments', () => {
+  const singles = require('../miniprogram/data/sss-snapshot').map(row => row[0]).sort();
+  const files = require('../web/nursery-compatible-files.json');
+  const streamIds = require('../miniprogram/data/sss-streams');
+  const streams = require('../web/nursery-hls-files.json');
+  assert.deepEqual(Object.keys(files).sort(), singles);
+  assert.ok(Object.values(files).every(size => Number.isSafeInteger(size) && size > 0));
+  assert.equal(streamIds.length, 22);
+  assert.deepEqual(Object.keys(streams).sort(), [...streamIds].sort());
+  for (const id of streamIds) {
+    assert.ok(files[id]);
+    assert.ok(streams[id].length && streams[id].every(size => Number.isSafeInteger(size) && size > 0));
+  }
+});
+
 test('paired and legacy nursery feeds read the same complete public catalog without forwarding caller inputs', async t => {
   const worker = (await load).createPagesWorker();
   const calls = [];
@@ -41,7 +56,8 @@ test('paired and legacy nursery feeds read the same complete public catalog with
       assert.deepEqual(feed.items.map(item => item.work_id), supplied.works.map(work => work.work_id));
       assert.deepEqual(feed.items.map(item => item.original_playback_url), supplied.works.map(work => work[kind].playback_url));
       for (const item of feed.items) {
-        assert.equal(item.playback_url, 'https://pocket.bornforthis.cn/api/nursery/media/' + item.work_id + '/' + kind + '.' + item.format + '?v=1');
+        const route = kind === 'video' ? 'compatible' : 'media';
+        assert.equal(item.playback_url, 'https://pocket.bornforthis.cn/api/nursery/' + route + '/' + item.work_id + '/' + kind + '.' + item.format + '?v=1');
         assert.equal(item.media_type, kind);
         assert.equal(item.song_type, 'single');
         assert.equal(item.id, kind === 'audio' ? 'a/' + item.work_id + '-' + item.format : 'v/' + item.work_id);

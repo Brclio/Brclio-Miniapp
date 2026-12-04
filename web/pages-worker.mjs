@@ -3,7 +3,20 @@
 import { proxyAccount } from './account-proxy.mjs';
 import { pronounceWord } from './lingotiles-audio.mjs';
 import miniProgramConfig from '../miniprogram/config.js';
+import compatibleFiles from './nursery-compatible-files.json' with { type: 'json' };
+import { createNurseryHls } from './nursery-hls.mjs';
+import hlsFiles from './nursery-hls-files.json' with { type: 'json' };
+import { createNurseryCompatibleMedia } from './nursery-faststart.mjs';
 import { nurseryMedia, nurseryOrigin, validNurseryTracks } from './nursery-media.mjs';
+
+const nurseryCompatibleMedia = createNurseryCompatibleMedia(compatibleFiles);
+const nurseryHls = createNurseryHls(hlsFiles);
+
+function legacyPlaybackUrl(work, kind) {
+  const base = miniProgramConfig.webOrigin + '/api/nursery/';
+  if (kind === 'video' && Object.hasOwn(compatibleFiles, work.work_id)) return base + 'compatible/' + work.work_id + '/video.mp4?v=1';
+  return base + 'media/' + work.work_id + '/' + kind + '.' + work[kind].format + '?v=1';
+}
 
 const nurseryFeeds = new Map([
   ['/api/nursery/tracks.json', 'tracks'],
@@ -32,7 +45,7 @@ async function nurseryFeed(method, kind) {
       items: data.works.map(work => ({
         ...work[kind], work_id: work.work_id, title: work.title, category: work.category, song_type: 'single', media_type: kind,
         original_playback_url: work[kind].playback_url,
-        playback_url: miniProgramConfig.webOrigin + '/api/nursery/media/' + work.work_id + '/' + kind + '.' + work[kind].format + '?v=1',
+        playback_url: legacyPlaybackUrl(work, kind),
         id: kind === 'audio' ? 'a/' + work.work_id + '-' + work.audio.format : 'v/' + work.work_id
       }))
     };
@@ -48,6 +61,9 @@ const firstsightAssets = new Set(firstsightAssetPaths);
 return {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path.startsWith('/api/nursery/compatible/')) {
+      return path.endsWith('/video.mp4') ? nurseryCompatibleMedia(request, path) : nurseryHls(request, path);
+    }
     if (path.startsWith('/api/nursery/media/')) return nurseryMedia(request, path);
     if (nurseryFeeds.has(path)) return nurseryFeed(request.method, nurseryFeeds.get(path));
     if (path === '/api/account' || path.startsWith('/api/account/')) return proxyAccount(request, env);

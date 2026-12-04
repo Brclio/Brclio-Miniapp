@@ -2,6 +2,18 @@
 
 2026-10-24：`0.1.5` 加入登录后的儿歌收藏同步，以及账号密码登录后的微信一键绑定；新旧客户端同步能力保持兼容。发布版 `npm run build`、`npm test`（481/481）和 `npm run check:release` 均通过。GitHub、Pages、线上联调与微信开发版上传结果见 [SONG_SYNC_RELEASE.md](SONG_SYNC_RELEASE.md)，微信审核及正式发布分别记录。
 
+## 0.1.21 微信播放兼容
+
+新客户端仍使用精选清单中每首歌的 `playback_url` 打开音频和视频。个别原始 MP4 的索引在文件末尾，音轨和画面数据相隔数十 MB。例如《I'm Going On A Trip》的原件约 90 MB，在微信开发者工具里等待 270 秒仍然没有首帧。单次 HTTP 206 只能确认字节可取，无法确认微信已出画。[官方配对清单](https://media.bornforthis.cn/tracks.json)
+
+微信兼容文件由同一作品的原件生成。MP4 使用 H.264、AAC、音画交错和文件头索引，最长边限制为 1280×720，低分辨率源片按原尺寸处理。首次缓冲、解码或定位出错时，播放器可保留歌曲、时间与歌词位置，改读正式站点提供的兼容文件。后台音频可使用同曲 AAC 声轨。22 个大视频另将同一兼容版以每段约 6 秒的 HLS 提供，在视频模式先尝试分段续播。HLS 临时等待缓冲时保留播放位置。原版图片与歌词文件独立于媒体传输。
+
+`scripts/prepare-nursery-compatible.py` 从本机精选清单和原件生成兼容资源，处理前核对原文件大小及 SHA-256，处理后验证首帧可解码、编码格式、声画时长、索引位置、数据交错与采样音轨。中断后可按验证记录续跑。成品 MP4 按 `<work_id>.mp4` 命名，存放在媒体专用仓库的独立 Release 中。正式网站以 `web/nursery-compatible-files.json` 固定可用作品与完整字节数，支持从同一作品中读取指定字节区间。[微信兼容媒体](https://github.com/BrclioData/brclio-sss-singles-431/releases/tag/wechat-playback-v1)
+
+431 个兼容 MP4 总计 7,771,303,746 字节，约 20.87 小时。逐个核对 GitHub 发布资产与本地成品的字节数和 SHA-256，重新读取所有文件验证音视频编码、尺寸与时长。另对 22 份 HLS 清单、2,337 个分片逐项检查，分片时长、起始关键帧及音画内容均与对应的兼容 MP4 相符。[兼容文件与校验值](https://github.com/BrclioData/brclio-sss-singles-431/releases/download/wechat-playback-v1/wechat-playback.json)
+
+在启用域名校验的微信开发者工具中，用同一部《I'm Going On A Trip》对照原始 MP4、兼容 MP4 和分段版本。通过播放器正常点击，音频在 17.107 秒切换，原视频等待后自动换到分段版本，第一条视频时钟为 17.185 秒。首次切片遇到临时缓冲，保留节点后继续播放到 39 秒。向前拖到 60 秒、向后拖到 12 秒均实际续播。首次点击至视频时钟推进的一次测量为 15.71 秒，受到网络和缓存状态影响。
+
 ## 0.1.20 精选单曲换源（2026-12-04）
 
 「童谣点唱机」保留 47 首原版儿歌。「唱游电台」与「跟唱小剧场」采用同一份精选配对清单，各有 431 首单曲。播放器按作品 ID 读取原文件的 `playback_url`，已收藏的单曲、音视频切换和歌词定位沿用原作品 ID。旧版 308 部合集移出曲库。[配对清单](https://media.bornforthis.cn/tracks.json) · [音频清单](https://media.bornforthis.cn/singles-audio.json) · [视频清单](https://media.bornforthis.cn/singles-video.json)
