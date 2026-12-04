@@ -44,6 +44,7 @@ function createNurseryAudio(options) {
   let pendingSeek = null;
   let seekCheck = null;
   const failedSeekUrls = new Set();
+  const confirmedSoundtracks = new Set();
   let videoStartedToken = -1;
   let nativeVideoTime = null;
   let lastSavedTime = 0;
@@ -192,7 +193,7 @@ function createNurseryAudio(options) {
     return webOrigin + '/api/nursery/compatible/' + song.work_id + (format === 'hls' ? '/index.m3u8' : '/video.mp4');
   }
 
-  function retrySingleSource(song, source, error, stalledAtStart) {
+  function retrySingleSource(song, source, error, stalledAudio) {
     const videoOnly = state.mediaKind === 'video';
     let foreground = state.foregroundAudio;
     const pairedVideo = isSingleSource(song, 'video') ? song.video.url : '';
@@ -206,10 +207,11 @@ function createNurseryAudio(options) {
         else if (stream && source === stream) nextUrl = compatible;
         else if (source === compatible) nextUrl = proxyVideo;
       } else if (source === song.audio.url) {
-        nextUrl = stalledAtStart || Number(error && error.errCode) === 10004 ? compatible : rangeUrl(song, 'audio');
+        nextUrl = stalledAudio || Number(error && error.errCode) === 10004 ? compatible : rangeUrl(song, 'audio');
       } else if (source === rangeUrl(song, 'audio') || source === pairedVideo) {
         nextUrl = compatible;
       } else if (source === compatible) {
+        confirmedSoundtracks.delete(song.audio.url);
         foreground = !!videoDriver;
         nextUrl = foreground ? compatible : proxyVideo;
       }
@@ -272,14 +274,14 @@ function createNurseryAudio(options) {
     return true;
   }
 
-  function useSeekFallback() {
+  function useSeekFallback(stalledAudio) {
     const target = seekCheck.target;
     const kind = state.mediaKind;
     const song = state.currentSong;
     const source = state.foregroundAudio ? state.foregroundUrl : kind === 'video' ? state.videoPlaybackUrl || song.video.url : loadedUrl;
     if (compatibleUrl(song)) {
       state.currentTime = target;
-      const retried = retrySingleSource(song, source, null, seekCheck.firstFrame);
+      const retried = retrySingleSource(song, source, null, seekCheck.firstFrame || stalledAudio);
       if (retried !== null) return retried;
       return fail('当前媒体暂时无法在这里播放，请稍后点击重试。');
     }
@@ -294,6 +296,7 @@ function createNurseryAudio(options) {
   // WeChat may acknowledge a seek for a direct file and then play from zero.
   // Give the native decoder time to show its actual clock before changing source.
   function watchNativeSeek(target, delay, clockMoving, firstFrame) {
+    const previous = seekCheck;
     clearSeekCheck();
     const source = state.foregroundAudio ? state.foregroundUrl : state.mediaKind === 'video' ? state.videoPlaybackUrl : loadedUrl;
     // A cold byte-range response may wait for its upstream file. Only start the
@@ -301,14 +304,19 @@ function createNurseryAudio(options) {
     const compatible = compatibleUrl(state.currentSong);
     const checkingCompatible = !!compatible && source === compatible;
     const checkingVideo = !!compatible && usesVideoDriver();
+    const originalAudio = !!compatible && !usesVideoDriver() && source === state.currentSong.audio.url;
     const checkingStream = state.mediaKind === 'video' && !!source && source === compatibleUrl(state.currentSong, 'hls');
     const awaitingClock = !clockMoving && !!source && (checkingStream || checkingCompatible || source === rangeUrl(state.currentSong, usesVideoDriver() ? 'video' : 'audio'));
     let timeout = checkingVideo ? 8000 : delay;
     if (checkingStream) timeout = clockMoving ? 12000 : 30000;
     else if (awaitingClock) timeout = checkingCompatible ? 60000 : 90000;
-    const check = { target, firstFrame, started: now(), awaitingClock, lastPosition: null, timer: null };
+    // Canplay may arrive late and issue the outstanding native seek. It must not
+    // start a fresh eight-second deadline for the same original audio request.
+    const started = originalAudio && previous && previous.target === target ? previous.started : now();
+    if (originalAudio) timeout = Math.min(timeout, Math.max(0, started + 8000 - now()));
+    const check = { target, firstFrame, started, awaitingClock, lastPosition: null, timer: null };
     seekCheck = check;
-    check.timer = schedule(() => {
+    function verify() {
       if (seekCheck !== check) return;
       if (checkSleep() || !shouldPlay) return clearSeekCheck();
       if (!usesVideoDriver() && !ownsAudio(true)) {
@@ -318,17 +326,35 @@ function createNurseryAudio(options) {
       }
       const position = usesVideoDriver() ? nativeVideoTime : context.currentTime;
       const arrived = check.firstFrame ? position > 0.05 : reachedSeekTarget(check, position)
-        && (!checkingVideo || position > check.target + 0.05);
-      if (!arrived) return useSeekFallback();
-      clearSeekCheck();
+        && (!compatible || position > check.target + 0.05);
+      if (!arrived) {
+        const heldAtTarget = originalAudio && (!Number.isFinite(position) || Math.abs(position - target) <= 0.05);
+        const remaining = started + 8000 - now();
+        if (heldAtTarget && remaining > 0) {
+          check.timer = schedule(verify, remaining);
+          return;
+        }
+        return useSeekFallback(heldAtTarget);
+      }
+      confirmSeek();
       readProgress(); persist(); emit();
-    }, timeout);
+    }
+    check.timer = schedule(verify, timeout);
+  }
+
+  function confirmSeek() {
+    if (!usesVideoDriver()) {
+      if (pendingSeek === seekCheck.target) pendingSeek = null;
+      if (loadedUrl && loadedUrl === compatibleUrl(state.currentSong)) confirmedSoundtracks.add(state.currentSong.audio.url);
+      if (shouldPlay && state.status === 'loading') state.status = 'playing';
+    }
+    clearSeekCheck();
   }
 
   function observeSeekClock(position) {
     if (!seekCheck || !Number.isFinite(position)) return;
-    if (seekCheck.firstFrame && position > 0.05) return clearSeekCheck();
-    if (position > seekCheck.target + 0.05 && reachedSeekTarget(seekCheck, position)) return clearSeekCheck();
+    if (seekCheck.firstFrame && position > 0.05) return confirmSeek();
+    if (position > seekCheck.target + 0.05 && reachedSeekTarget(seekCheck, position)) return confirmSeek();
     if (seekCheck.awaitingClock) {
       if (seekCheck.lastPosition !== null && position > seekCheck.lastPosition + 0.05) {
         watchNativeSeek(seekCheck.target, 4000, true);
@@ -349,7 +375,7 @@ function createNurseryAudio(options) {
     const target = pendingSeek;
     pendingSeek = null;
     try {
-      if (seekCheck && !seekCheck.awaitingClock) watchNativeSeek(target, 1800);
+      if (seekCheck && !seekCheck.awaitingClock && !errorPlaybackUrl) watchNativeSeek(target, 1800);
       state.currentTime = Math.min(target, state.duration || Infinity);
       context.seek(target);
     } catch (_) {
@@ -609,6 +635,12 @@ function createNurseryAudio(options) {
       return true;
     }
     if (!ensureContext()) return false;
+    // Re-entering audio after video can reuse a soundtrack that actually played
+    // on this device. A new session or an explicit error retry starts at the original.
+    if (!errorPlaybackUrl && !reload && song.audio && confirmedSoundtracks.has(song.audio.url) && !ownsAudio()) {
+      errorPlaybackUrl = compatibleUrl(song);
+      fallbackAudio = true;
+    }
     const reuseDirect = !reload && song.audio && ownsAudio() && loadedUrl === song.audio.url;
     const needsAlternative = !reuseDirect && !restart && state.currentTime > 0 && song.audio && failedSeekUrls.has(song.audio.url);
     if (needsAlternative && hasSeekableSoundtrack(song)) fallbackAudio = true;
@@ -621,7 +653,10 @@ function createNurseryAudio(options) {
     if (restart) state.currentTime = 0;
     emit();
     try {
-      if (sameSource && !restart && !reload) context.play();
+      if (sameSource && !restart && !reload) {
+        if (compatibleUrl(song)) watchNativeSeek(state.currentTime, 8000, true, state.currentTime === 0);
+        context.play();
+      }
       else {
         context.title = song.displayTitle || song.title;
         context.singer = song.artist || '儿歌多多';
@@ -647,7 +682,7 @@ function createNurseryAudio(options) {
         // Returning from video may reuse a paused native resource. Some engines
         // skip canplay for that URL and resume the old position unless seek is explicit.
         if (reusesUrl) applyPendingSeek();
-        if (state.audioBackend === 'inner') context.play();
+        if (state.audioBackend === 'inner' || reusesUrl && compatibleUrl(song) && context.paused) context.play();
       }
       persist();
       return true;
@@ -734,12 +769,13 @@ function createNurseryAudio(options) {
   function seek(seconds) {
     if (disposed || !state.currentSong || !Number.isFinite(Number(seconds))) return false;
     const position = Math.max(0, Math.min(Number(seconds), state.duration || Infinity));
+    const single = !!compatibleUrl(state.currentSong);
     clearSeekCheck();
     state.currentTime = position;
     try {
       if (usesVideoDriver()) {
         state.videoStartTime = position;
-        if ((state.mediaKind === 'video' && position > 0 && canVerifySeek(state.currentSong, 'video')) || compatibleUrl(state.currentSong)) {
+        if (single || state.mediaKind === 'video' && position > 0 && canVerifySeek(state.currentSong, 'video')) {
           nativeVideoTime = null;
           if (!shouldPlay) state.videoToken++;
           else {
@@ -747,9 +783,9 @@ function createNurseryAudio(options) {
             if (videoDriver) videoDriver.seek(position, state.videoToken);
           }
         } else if (videoDriver) videoDriver.seek(position, state.videoToken);
-      } else if (position > 0 && (!fallbackAudio || compatibleUrl(state.currentSong)) && canVerifySeek(state.currentSong, 'audio') && ownsAudio()) {
+      } else if ((single || position > 0 && !fallbackAudio) && canVerifySeek(state.currentSong, 'audio') && ownsAudio()) {
         if (shouldPlay) {
-          watchNativeSeek(position, 8000);
+          watchNativeSeek(position, 8000, state.status === 'playing', position === 0);
           pendingSeek = position;
           if (state.status !== 'loading') applyPendingSeek();
         } else {
@@ -827,6 +863,7 @@ function createNurseryAudio(options) {
       // Release the previous account's native source before any callback can
       // persist its progress into the newly selected account.
       releaseCurrent(); pendingRecent = null;
+      confirmedSoundtracks.clear();
       if (sleepTimer !== null) cancel(sleepTimer);
       sleepTimer = null; sleepDeadline = 0;
       history.length = 0; favoriteWriteFailed = false; favoriteIds = [];
