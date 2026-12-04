@@ -864,9 +864,9 @@ function createNurseryAudio(options) {
       // The video's own (also full-screen) progress control bypasses our slider.
       if (seekCheck && !seekCheck.segmentStall || state.mediaKind !== 'video' || !canVerifySeek(state.currentSong, 'video')) return;
       const device = platform.getDeviceInfo ? platform.getDeviceInfo() : {};
-      const reported = Number(data.position);
+      const reported = data.position == null || data.position === '' ? NaN : Number(data.position);
       const position = device.platform === 'android' || state.duration && reported > state.duration + 1 ? reported / 1000 : reported;
-      if (!Number.isFinite(position) || position <= 0 || Math.abs(state.currentTime - position) < 1) return;
+      if (!Number.isFinite(position) || position < 0 || Math.abs(state.currentTime - position) < 1) return;
       state.currentTime = position; state.videoStartTime = position; nativeVideoTime = null;
       if (shouldPlay) watchNativeSeek(position, 1800);
       else state.videoToken++;

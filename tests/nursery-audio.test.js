@@ -984,9 +984,14 @@ test('visible HLS can recover from a segment stall and honor the next full-scree
   assert.equal(h.audio.getState().currentTime, 60);
   h.audio.videoEvent(token, 'timeupdate', { currentTime: 60.4 });
   h.audio.seek(12); h.audio.videoEvent(token, 'timeupdate', { currentTime: 12.4 });
+  h.audio.videoEvent(token, 'seekcomplete', { position: null });
+  assert.equal(h.audio.getState().currentTime, 12.4);
+  h.audio.videoEvent(token, 'seekcomplete', { position: 0 });
+  assert.equal(h.audio.getState().currentTime, 0);
+  h.audio.videoEvent(token, 'timeupdate', { currentTime: 0.3 });
   h.advance(95000);
   assert.equal(h.audio.getState().videoToken, token);
-  assert.equal(h.audio.getState().currentTime, 12.4);
+  assert.equal(h.audio.getState().currentTime, 0.3);
   assert.equal(h.timers.size, 0);
   h.audio.dispose();
 });
@@ -1033,4 +1038,29 @@ test('HLS cold starts and fatal errors are bounded and a paused or retired segme
     assert.equal(h.audio.getState().currentSong.id, shortSong.id);
     h.audio.dispose();
   }
+});
+
+test('a pause during an HLS segment stall keeps the exact position until a new user play and cancels all old callbacks', () => {
+  const h = host({ songs: [largeVideo] });
+  const { actions } = videoHost(h);
+  h.audio.play(largeVideo.id, { mediaKind: 'video' }); h.advance(8000);
+  const first = h.audio.getState().videoToken;
+  h.audio.videoEvent(first, 'timeupdate', { currentTime: 7 });
+  h.audio.videoEvent(first, 'error', bufferStall); h.advance(6000); h.audio.pause();
+  const paused = h.audio.getState();
+  const count = actions.length;
+  assert.notEqual(paused.videoToken, first);
+  h.audio.videoEvent(first, 'play'); h.audio.videoEvent(first, 'timeupdate', { currentTime: 12 });
+  h.audio.videoEvent(first, 'ended'); h.audio.videoEvent(first, 'error', bufferStall); h.advance(95000);
+  assert.equal(h.audio.getState().status, 'paused');
+  assert.equal(h.audio.getState().currentTime, 7);
+  assert.equal(h.audio.getState().videoPlaybackUrl, largeBase + 'index.m3u8');
+  assert.equal(actions.length, count);
+  assert.equal(h.timers.size, 0);
+  h.audio.play();
+  h.audio.videoEvent(paused.videoToken, 'timeupdate', { currentTime: 7.4 });
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.audio.getState().videoToken, paused.videoToken);
+  assert.equal(h.timers.size, 0);
+  h.audio.dispose();
 });
