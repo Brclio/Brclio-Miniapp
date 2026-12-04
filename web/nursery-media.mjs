@@ -2,6 +2,7 @@
 import catalog from '../miniprogram/data/sss-snapshot.js';
 
 const files = new Map();
+const maxCachedVideoBytes = 25 * 1024 * 1024;
 for (const [id, , , , , audio, video] of catalog) {
   for (const [kind, item] of [['audio', audio], ['video', video]]) {
     if (!item) continue;
@@ -28,6 +29,26 @@ function byteCount(value) {
   if (!value || !/^\d+$/.test(value)) return null;
   const size = Number(value);
   return Number.isSafeInteger(size) ? size : null;
+}
+
+async function cachedVideoRange(lookup, range, state) {
+  let hit;
+  try {
+    hit = await lookup.cache.match(lookup.rangeKey);
+    if (!hit) return null;
+    const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(hit.headers.get('Content-Range') || '');
+    const size = match && byteCount(match[3]);
+    const wanted = size && interval(range, size);
+    if (hit.status === 206 && hit.body && wanted && Number(match[1]) === wanted.start && Number(match[2]) === wanted.end &&
+        hit.headers.get('Content-Type') === 'video/mp4' && byteCount(hit.headers.get('Content-Length')) === wanted.end - wanted.start + 1) {
+      const headers = new Headers(hit.headers);
+      headers.set('Cache-Control', 'private, no-store');
+      headers.set('X-Nursery-Media-Cache', state);
+      return new Response(hit.body, { status: 206, headers });
+    }
+    await hit.body?.cancel();
+  } catch { /* Cache failure leaves the original streaming route available. */ }
+  return null;
 }
 
 // Drop the prefix incrementally, stop reading as soon as the requested bytes are delivered,
@@ -71,6 +92,19 @@ export async function nurseryMedia(request, path) {
 
   const raw = request.headers.get('Range');
   const range = raw === null ? null : /^bytes=(\d*)-(\d*)$/i.exec(raw.trim());
+  let lookup;
+  if (request.method === 'GET' && file.type === 'video/mp4' && range && (range[1] || range[2]) && globalThis.caches?.default) {
+    // A private key namespace ties the entry to its approved source, independent of client queries or credentials.
+    const source = new URL(file.url);
+    const key = new Request(new URL('/.nursery-cache/v1/' + source.host + source.pathname, request.url));
+    lookup = { cache: globalThis.caches.default, key, rangeKey: new Request(key, { headers: { Range: raw.trim() } }) };
+    const hit = await cachedVideoRange(lookup, range, 'HIT');
+    if (hit) return hit;
+  }
+  return streamMedia(request, file, raw, range, lookup);
+}
+
+async function streamMedia(request, file, raw, range, lookup) {
   // A malformed range still gets the accurate object size in its 416 response.
   const method = raw !== null && (!range || (!range[1] && !range[2])) ? 'HEAD' : request.method;
   const headers = { 'Accept-Encoding': 'identity' };
@@ -115,6 +149,20 @@ export async function nurseryMedia(request, path) {
     if (!wanted) {
       await body?.cancel();
       return errorResponse(request, 416, 'range_not_satisfiable', { 'Content-Range': 'bytes */' + size, 'Accept-Ranges': 'bytes' });
+    }
+    if (lookup && upstream.status === 200 && !contentRange && size <= maxCachedVideoBytes) {
+      // Only a full identity response with a known length can serve native Range hits.
+      // Await storage in this request, since a cold transfer can outlive waitUntil's grace period.
+      const cacheHeaders = { ...responseHeaders, 'Content-Length': String(size), 'Cache-Control': 'public, max-age=86400' };
+      try {
+        await lookup.cache.put(lookup.key, new Response(body, { headers: cacheHeaders }));
+        const filled = await cachedVideoRange(lookup, range, 'FILL');
+        if (filled) return filled;
+      } catch { /* Cache storage is best effort. */ }
+      await body?.cancel().catch(() => {});
+      if (request.signal.aborted) throw new Error('aborted');
+      // cache.put may have consumed the stream even when the entry is unavailable.
+      return streamMedia(request, file, raw, range);
     }
     const count = wanted.end - wanted.start + 1;
     if (upstream.status === 206 && !sizeProbe && (Number(partial[1]) !== wanted.start || Number(partial[2]) !== wanted.end || (length !== null && length !== count))) {

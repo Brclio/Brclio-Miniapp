@@ -265,3 +265,80 @@ test('HEAD recovers the length when the public host only includes it on GET', as
     assert.equal(calls.at(-1).headers.Range, 'bytes=0-0');
   }
 });
+
+test('MP4 range fills one bounded, identity-free object and reuses it on another range', async t => {
+  const worker = (await load).createPagesWorker();
+  const url = 'https://pocket.example/api/nursery/media/Po32PQoPcMI/video.mp4';
+  const keys = [], origin = [];
+  let stored, puts = 0;
+  const cache = {
+    async match(key) {
+      keys.push(key);
+      if (!stored) return undefined;
+      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(key.headers.get('Range')).map(Number);
+      return new Response(stored.slice(start, end + 1), { status: 206, headers: {
+        'Content-Type': 'video/mp4', 'Content-Length': String(end - start + 1), 'Content-Range': 'bytes ' + start + '-' + end + '/' + stored.length
+      } });
+    },
+    async put(key, response) {
+      puts++;
+      keys.push(key);
+      assert.equal(response.status, 200);
+      assert.equal(key.headers.has('Range'), false);
+      assert.equal(response.headers.get('Content-Length'), '12');
+      assert.match(response.headers.get('Cache-Control'), /^public, max-age=/);
+      assert.equal(response.headers.get('Set-Cookie'), null);
+      stored = await response.text();
+    }
+  };
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: cache } });
+  t.after(() => { delete globalThis.caches; });
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    origin.push(options);
+    return new Response('abcdefghijkl', { headers: { 'Content-Type': 'video/mp4', 'Content-Length': '12', 'Set-Cookie': 'ignored=value' } });
+  });
+  for (const [range, state, result] of [['bytes=8-9', 'FILL', 'ij'], ['bytes=2-5', 'HIT', 'cdef']]) {
+    const res = await worker.fetch(new Request(url + '?random=' + range, { headers: { Range: range, Authorization: 'secret', Cookie: 'private=1' } }), {});
+    assert.equal(res.status, 206);
+    assert.equal(res.headers.get('X-Nursery-Media-Cache'), state);
+    assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(await res.text(), result);
+  }
+  assert.equal(puts, 1);
+  assert.equal(origin.length, 1);
+  assert.equal(new Set(keys.map(key => key.url)).size, 1);
+  for (const key of keys) {
+    assert.equal(new URL(key.url).search, '');
+    assert.equal(key.headers.has('Authorization') || key.headers.has('Cookie'), false);
+  }
+});
+
+test('cache errors and silent eviction keep the MP4 streaming fallback, and oversized or true 206 responses bypass storage', async t => {
+  const worker = (await load).createPagesWorker();
+  const url = 'https://pocket.example/api/nursery/media/Po32PQoPcMI/video.mp4';
+  let mode = 'throw', puts = 0, fetches = 0;
+  const cache = {
+    async match() { return undefined; },
+    async put(_, response) {
+      puts++;
+      await response.arrayBuffer();
+      if (mode === 'throw') throw new Error('Cache storage unavailable');
+    }
+  };
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: cache } });
+  t.after(() => { delete globalThis.caches; });
+  t.mock.method(globalThis, 'fetch', async () => {
+    fetches++;
+    const headers = { 'Content-Type': 'video/mp4', 'Content-Length': mode === 'large' ? String(26 * 1024 * 1024) : '4' };
+    return mode === 'partial' ? new Response('bc', { status: 206, headers: { ...headers, 'Content-Length': '2', 'Content-Range': 'bytes 1-2/4' } })
+      : new Response('abcd', { headers });
+  });
+  for (mode of ['throw', 'evict', 'large', 'partial']) {
+    const response = await worker.fetch(new Request(url, { headers: { Range: 'bytes=1-2' } }), {});
+    assert.equal(response.status, 206);
+    assert.equal(await response.text(), 'bc');
+    assert.equal(response.headers.get('X-Nursery-Media-Cache'), null);
+  }
+  assert.equal(puts, 2);
+  assert.equal(fetches, 6);
+});
