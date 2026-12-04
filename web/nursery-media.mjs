@@ -90,7 +90,7 @@ async function cachedVideoRange(lookup, range, state) {
 
 // Drop the prefix incrementally, stop reading as soon as the requested bytes are delivered,
 // and propagate a client disconnect even while an ignored Range is still skipping its prefix.
-function streamInterval(body, skip, remaining) {
+export function streamInterval(body, skip, remaining) {
   const reader = body.getReader();
   const length = remaining;
   const slice = new ReadableStream({

@@ -6,7 +6,7 @@ const tag = 'wechat-playback-v1';
 const release = 'https://github.com/BrclioData/brclio-sss-singles-431/releases/download/' + tag + '/';
 const blockBytes = 128 * 1024;
 
-function rangeOf(raw, size) {
+export function rangeOf(raw, size) {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(raw.trim());
   if (!match || !(match[1] || match[2])) return null;
   const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
@@ -28,11 +28,12 @@ function error(request, status, message, extra) {
   return request.method === 'HEAD' ? new Response(null, options) : Response.json({ error: message }, options);
 }
 
-async function fetchVideo(id, size, range, signal) {
-  const headers = { 'Accept-Encoding': 'identity' };
-  if (range) headers.Range = 'bytes=' + range.start + '-' + range.end;
-  const options = { headers, redirect: 'manual', signal };
-  let upstream = await fetch(release + id + '.mp4', options);
+async function releaseResponse(id, options, renew = false) {
+  const asset = release + id + '.mp4';
+  // GitHub release redirects can be cached beyond the signed URL's expiry.
+  // Refresh once, on an upstream authentication/expiry response only.
+  const locator = renew ? asset + '?refresh=' + Math.floor(Date.now() / 30000) : asset;
+  let upstream = await fetch(locator, renew ? { ...options, cache: 'no-store' } : options);
   if (upstream.status === 302) {
     await upstream.body?.cancel();
     const target = new URL(upstream.headers.get('Location'));
@@ -41,7 +42,30 @@ async function fetchVideo(id, size, range, signal) {
       throw new Error('Invalid release redirect');
     }
     upstream = await fetch(target.href, options);
+    if (!renew && !options.signal.aborted && [401, 403, 410, 618].includes(upstream.status) &&
+        !upstream.headers.has('Retry-After') && upstream.headers.get('X-RateLimit-Remaining') !== '0') {
+      await upstream.body?.cancel();
+      return releaseResponse(id, options, true);
+    }
   }
+  return upstream;
+}
+
+async function openVideo(id, size, range, signal, read) {
+  const headers = { 'Accept-Encoding': 'identity' };
+  if (range) headers.Range = 'bytes=' + range.start + '-' + range.end;
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), 15000);
+  try {
+    const upstream = await releaseResponse(id, { headers, redirect: 'manual', signal: AbortSignal.any([signal, timeout.signal]) });
+    return await read(validateMedia(upstream, size, range));
+  } finally {
+    // After headers, a full or large stream may legitimately play for minutes.
+    clearTimeout(timer);
+  }
+}
+
+function validateMedia(upstream, size, range) {
   const length = range ? range.end - range.start + 1 : size;
   const full = upstream.status === 200 && length === size && !upstream.headers.has('Content-Range');
   const sliced = range && upstream.status === 206 && upstream.headers.get('Content-Range') === 'bytes ' + range.start + '-' + range.end + '/' + size;
@@ -50,7 +74,7 @@ async function fetchVideo(id, size, range, signal) {
       (upstream.headers.get('Content-Encoding') || 'identity').toLowerCase() === 'identity' && ['video/mp4', 'application/octet-stream'].includes(type)) {
     return upstream;
   }
-  await upstream.body?.cancel();
+  upstream.body?.cancel().catch(() => {});
   throw new Error('Invalid media response');
 }
 
@@ -65,8 +89,7 @@ async function readBlock(cache, key, id, size, block, signal) {
       if (bytes.length === length) return { bytes, state: 'HIT' };
     } else await hit?.body?.cancel();
   } catch { /* A cache outage still permits direct media delivery. */ }
-  const upstream = await fetchVideo(id, size, block, signal);
-  const bytes = new Uint8Array(await upstream.arrayBuffer());
+  const bytes = new Uint8Array(await openVideo(id, size, block, signal, source => source.arrayBuffer()));
   if (bytes.length !== length) throw new Error('Incomplete media block');
   try {
     await cache.put(key, new Response(bytes, { headers: {
@@ -98,7 +121,7 @@ export function createNurseryCompatibleMedia(fileSizes) {
         headers['X-Nursery-Compatible-Cache'] = block.state;
         return new Response(block.bytes.subarray(range.start - start, range.end - start + 1), { status, headers });
       }
-      const upstream = await fetchVideo(id, size, range, request.signal);
+      const upstream = await openVideo(id, size, range, request.signal, source => source);
       return new Response(upstream.body, { status, headers });
     } catch {
       return error(request, 502, 'compatible_media_unavailable');

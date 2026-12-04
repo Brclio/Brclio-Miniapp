@@ -142,3 +142,92 @@ test('short probes reuse an aligned immutable block while large and cross-block 
   assert.deepEqual(new Uint8Array(await tail.arrayBuffer()), sample(size - 20, size - 1));
   assert.equal(ranges.at(-1), 'bytes=262144-319999');
 });
+
+test('an expired signed asset refreshes the fixed release locator once without allowing caller-supplied query strings', async t => {
+  const handler = (await load).createNurseryCompatibleMedia({ [id]: size });
+  const calls = [];
+  let expiredAgain = false;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push(url);
+    if (url === release) return Response.redirect(signed, 302);
+    if (url === signed) return new Response('signed URL expired', { status: 403 });
+    if (url === signed.replace('upstream', 'github')) return expiredAgain ? new Response('expired', { status: 403 }) : upstream(9, 12);
+    assert.equal(url.split('?')[0], release);
+    assert.match(new URL(url).search, /^\?refresh=\d+$/);
+    assert.equal(options.cache, 'no-store');
+    return Response.redirect(signed.replace('upstream', 'github'), 302);
+  });
+  assert.equal((await handler(request(path, 'GET', 'bytes=9-12'), path)).status, 206);
+  assert.equal(calls.length, 4);
+  expiredAgain = true;
+  assert.equal((await handler(request(path, 'GET', 'bytes=9-12'), path)).status, 502);
+  assert.equal(calls.length, 8);
+});
+
+test('a stalled origin header is bounded; a full stream outlives the header timeout and still sees the client cancellation', async t => {
+  const handler = (await load).createNurseryCompatibleMedia({ [id]: size });
+  let alarm;
+  t.mock.method(globalThis, 'setTimeout', callback => { alarm = callback; return 123; });
+  t.mock.method(globalThis, 'clearTimeout', () => { alarm = null; });
+  let hang = true, transferSignal;
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    transferSignal = options.signal;
+    if (hang) return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+    return new Response(new ReadableStream({}), { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(size) } });
+  });
+  const pending = handler(request(), path);
+  alarm();
+  assert.equal((await pending).status, 502);
+  hang = false;
+  const client = new AbortController();
+  const good = await handler(new Request(origin + path, {signal:client.signal}), path);
+  assert.equal(good.status, 200);
+  assert.equal(alarm, null);
+  assert.equal(transferSignal.aborted, false);
+  client.abort();
+  assert.equal(transferSignal.aborted, true);
+  await good.body.cancel();
+});
+
+test('an explicit rate limit from the release asset does not trigger another signed URL request', async t => {
+  const handler = (await load).createNurseryCompatibleMedia({ [id]: size });
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    urls.push(url);
+    return url === release ? Response.redirect(signed, 302) : new Response('busy', { status: 403, headers: { 'Retry-After': '30' } });
+  });
+  assert.equal((await handler(request(), path)).status, 502);
+  assert.deepEqual(urls, [release, signed]);
+});
+
+test('concurrent cold range probes remain independent if one client disconnects before the block is filled', async t => {
+  const handler = (await load).createNurseryCompatibleMedia({ [id]: size });
+  const stored = new Map();
+  const cache = {
+    async match(key) { return stored.get(key.url)?.clone(); },
+    async put(key, value) { stored.set(key.url, value); }
+  };
+  Object.defineProperty(globalThis, 'caches', { configurable: true, value: { default: cache } });
+  t.after(() => { delete globalThis.caches; });
+  let pending, count = 0;
+  const firstStarted = new Promise(resolve => { pending = resolve; });
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    count++;
+    if (count === 1) {
+      pending();
+      return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('client left')), { once: true }));
+    }
+    return upstream(0, 131071);
+  });
+  const client = new AbortController();
+  const first = handler(new Request(origin + path, { signal: client.signal, headers: { Range: 'bytes=1-2' } }), path);
+  await firstStarted;
+  const second = handler(request(path, 'GET', 'bytes=13-16'), path);
+  client.abort();
+  assert.equal((await first).status, 502);
+  const good = await second;
+  assert.deepEqual(new Uint8Array(await good.arrayBuffer()), sample(13, 16));
+  const warm = await handler(request(path, 'GET', 'bytes=6-9'), path);
+  assert.equal(warm.headers.get('X-Nursery-Compatible-Cache'), 'HIT');
+  assert.equal(count, 2);
+});
