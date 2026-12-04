@@ -2,6 +2,7 @@
 
 const { toStoredFavorite, fromStoredFavorite, validSssId } = require('./nursery-id');
 const { SONGS } = require('../data/nursery-songs');
+const streamWorkIds = new Set(require('../data/sss-streams'));
 const accountSync = require('./account-sync');
 const { webOrigin } = require('../config');
 const { NURSERY_LOCAL_KEY: STORAGE_KEY, NURSERY_FAVORITES_KEY: FAVORITES_KEY } = require('./account-sync-schema');
@@ -186,13 +187,33 @@ function createNurseryAudio(options) {
       'https://media.bornforthis.cn/originals/' + song.work_id + '/' + kind + '.' + track.format);
   }
 
-  function retrySingleSource(song, source, error) {
+  function compatibleUrl(song, format) {
+    if (!isSingleSource(song, 'video') || format === 'hls' && !streamWorkIds.has(song.work_id)) return '';
+    return webOrigin + '/api/nursery/compatible/' + song.work_id + (format === 'hls' ? '/index.m3u8' : '/video.mp4');
+  }
+
+  function retrySingleSource(song, source, error, stalledAtStart) {
     const videoOnly = state.mediaKind === 'video';
     let foreground = state.foregroundAudio;
     const pairedVideo = isSingleSource(song, 'video') ? song.video.url : '';
     const proxyVideo = pairedVideo && rangeUrl(song, 'video');
+    const compatible = compatibleUrl(song);
+    const stream = videoOnly && compatibleUrl(song, 'hls');
     let nextUrl = '';
-    if (videoOnly || foreground) {
+    if (compatible) {
+      if (videoOnly || foreground) {
+        if (source === pairedVideo) nextUrl = stream || compatible;
+        else if (stream && source === stream) nextUrl = compatible;
+        else if (source === compatible) nextUrl = proxyVideo;
+      } else if (source === song.audio.url) {
+        nextUrl = stalledAtStart || Number(error && error.errCode) === 10004 ? compatible : rangeUrl(song, 'audio');
+      } else if (source === rangeUrl(song, 'audio') || source === pairedVideo) {
+        nextUrl = compatible;
+      } else if (source === compatible) {
+        foreground = !!videoDriver;
+        nextUrl = foreground ? compatible : proxyVideo;
+      }
+    } else if (videoOnly || foreground) {
       if (source === pairedVideo) nextUrl = proxyVideo;
     } else if (source === song.audio.url) {
       // A format error on WebM can use the audio track of this song's MP4 directly.
@@ -216,7 +237,7 @@ function createNurseryAudio(options) {
       state.foregroundAudio = true;
       state.foregroundUrl = nextUrl;
       state.videoToken++;
-    } else fallbackAudio = nextUrl === pairedVideo || nextUrl === proxyVideo;
+    } else fallbackAudio = nextUrl === pairedVideo || nextUrl === proxyVideo || nextUrl === compatible;
     return startSong(song, false);
   }
 
@@ -254,8 +275,14 @@ function createNurseryAudio(options) {
   function useSeekFallback() {
     const target = seekCheck.target;
     const kind = state.mediaKind;
-    const source = kind === 'video' ? state.videoPlaybackUrl : loadedUrl;
     const song = state.currentSong;
+    const source = state.foregroundAudio ? state.foregroundUrl : kind === 'video' ? state.videoPlaybackUrl || song.video.url : loadedUrl;
+    if (compatibleUrl(song)) {
+      state.currentTime = target;
+      const retried = retrySingleSource(song, source, null, seekCheck.firstFrame);
+      if (retried !== null) return retried;
+      return fail('当前媒体暂时无法在这里播放，请稍后点击重试。');
+    }
     if (source && source === rangeUrl(song, kind)) return resumeDirectFromStart();
     failedSeekUrls.add(song[kind].url);
     releaseCurrent();
@@ -266,31 +293,41 @@ function createNurseryAudio(options) {
 
   // WeChat may acknowledge a seek for a direct file and then play from zero.
   // Give the native decoder time to show its actual clock before changing source.
-  function watchNativeSeek(target, delay, clockMoving) {
+  function watchNativeSeek(target, delay, clockMoving, firstFrame) {
     clearSeekCheck();
-    const source = state.mediaKind === 'video' ? state.videoPlaybackUrl : loadedUrl;
+    const source = state.foregroundAudio ? state.foregroundUrl : state.mediaKind === 'video' ? state.videoPlaybackUrl : loadedUrl;
     // A cold byte-range response may wait for its upstream file. Only start the
     // short position check once the decoder is actually delivering moving frames.
-    const awaitingClock = !clockMoving && !!source && source === rangeUrl(state.currentSong, state.mediaKind);
-    const check = { target, started: now(), awaitingClock, lastPosition: null, timer: null };
+    const compatible = compatibleUrl(state.currentSong);
+    const checkingCompatible = !!compatible && source === compatible;
+    const checkingVideo = !!compatible && usesVideoDriver();
+    const checkingStream = state.mediaKind === 'video' && !!source && source === compatibleUrl(state.currentSong, 'hls');
+    const awaitingClock = !clockMoving && !!source && (checkingStream || checkingCompatible || source === rangeUrl(state.currentSong, usesVideoDriver() ? 'video' : 'audio'));
+    let timeout = checkingVideo ? 8000 : delay;
+    if (checkingStream) timeout = clockMoving ? 12000 : 30000;
+    else if (awaitingClock) timeout = checkingCompatible ? 60000 : 90000;
+    const check = { target, firstFrame, started: now(), awaitingClock, lastPosition: null, timer: null };
     seekCheck = check;
     check.timer = schedule(() => {
       if (seekCheck !== check) return;
       if (checkSleep() || !shouldPlay) return clearSeekCheck();
-      if (state.mediaKind === 'audio' && !ownsAudio()) {
+      if (!usesVideoDriver() && !ownsAudio(true)) {
         // Another feature may have claimed WeChat's single background manager.
         clearSeekCheck(); loadedSongId = ''; shouldPlay = false; state.status = 'paused'; persist(); emit();
         return;
       }
-      const position = state.mediaKind === 'video' ? nativeVideoTime : context.currentTime;
-      if (!reachedSeekTarget(check, position)) return useSeekFallback();
+      const position = usesVideoDriver() ? nativeVideoTime : context.currentTime;
+      const arrived = check.firstFrame ? position > 0.05 : reachedSeekTarget(check, position)
+        && (!checkingVideo || position > check.target + 0.05);
+      if (!arrived) return useSeekFallback();
       clearSeekCheck();
       readProgress(); persist(); emit();
-    }, awaitingClock ? 90000 : delay);
+    }, timeout);
   }
 
   function observeSeekClock(position) {
     if (!seekCheck || !Number.isFinite(position)) return;
+    if (seekCheck.firstFrame && position > 0.05) return clearSeekCheck();
     if (position > seekCheck.target + 0.05 && reachedSeekTarget(seekCheck, position)) return clearSeekCheck();
     if (seekCheck.awaitingClock) {
       if (seekCheck.lastPosition !== null && position > seekCheck.lastPosition + 0.05) {
@@ -324,9 +361,20 @@ function createNurseryAudio(options) {
   function fail(message) {
     clearSeekCheck();
     shouldPlay = false;
-    if (isSingleSource(state.currentSong, state.mediaKind)) loadedSongId = '';
     state.status = 'error';
     state.error = message;
+    if (isSingleSource(state.currentSong, state.mediaKind)) {
+      loadedSongId = '';
+      // A timed-out decoder may still start playing later. Retire its callbacks
+      // before pausing, and leave the requested position available for a retry.
+      if (usesVideoDriver()) {
+        const token = state.videoToken++;
+        state.videoStartTime = state.currentTime;
+        if (videoDriver) videoDriver.pause(token);
+      } else if (context && loadedUrl && context.src === loadedUrl) {
+        try { context.pause(); } catch (_) { /* preserve the recoverable error */ }
+      }
+    }
     persist();
     emit();
     return false;
@@ -339,7 +387,7 @@ function createNurseryAudio(options) {
     const details = code ? '（' + code + '）' : '';
     if (isSingleSource(song, 'audio')) {
       if (!shouldPlay || checkSleep() || error && error.src && error.src !== loadedUrl) return;
-      if (!errorPlaybackUrl && loadedUrl === rangeUrl(song, 'audio')) return resumeDirectFromStart();
+      if (!compatibleUrl(song) && !errorPlaybackUrl && loadedUrl === rangeUrl(song, 'audio')) return resumeDirectFromStart();
       const retried = retrySingleSource(song, loadedUrl, error);
       if (retried !== null) return retried;
       return fail('音乐暂时无法播放' + details + '，请检查网络后点击重试。');
@@ -548,10 +596,12 @@ function createNurseryAudio(options) {
         state.videoStartTime = state.currentTime;
         state.videoToken++;
       }
-      if (state.mediaKind === 'video' && state.videoToken !== videoStartedToken) {
+      if (state.videoToken !== videoStartedToken && (state.mediaKind === 'video' || compatibleUrl(song))) {
         if (!errorPlaybackUrl && state.currentTime > 0 && failedSeekUrls.has(song.video.url)) state.videoPlaybackUrl = rangeUrl(song, 'video');
         nativeVideoTime = null;
-        if (state.currentTime > 0 && canVerifySeek(song, 'video')) watchNativeSeek(state.currentTime, 8000);
+        if (compatibleUrl(song) || state.currentTime > 0 && canVerifySeek(song, 'video')) {
+          watchNativeSeek(state.currentTime, 8000, false, state.currentTime === 0);
+        }
         videoStartedToken = state.videoToken;
       }
       state.status = 'loading'; emit();
@@ -582,7 +632,9 @@ function createNurseryAudio(options) {
         loadedSongId = String(song.id);
         loadedUrl = targetUrl;
         clearSeekCheck();
-        if (pendingSeek !== null && !fallbackAudio && canVerifySeek(song, 'audio')) watchNativeSeek(pendingSeek, 8000);
+        if (compatibleUrl(song) || pendingSeek !== null && !fallbackAudio && canVerifySeek(song, 'audio')) {
+          watchNativeSeek(state.currentTime, 8000, false, state.currentTime === 0);
+        }
         if (state.audioBackend === 'background' && 'protocol' in context) context.protocol = track && track.format === 'hls' ? 'hls' : 'http';
         const reusesUrl = context.src === loadedUrl;
         if (typeof context.onError === 'function' && typeof context.offError === 'function') {
@@ -601,7 +653,7 @@ function createNurseryAudio(options) {
       return true;
     } catch (_) {
       if (isSingleSource(song, 'audio')) {
-        if (!errorPlaybackUrl && targetUrl === rangeUrl(song, 'audio')) return resumeDirectFromStart();
+        if (!compatibleUrl(song) && !errorPlaybackUrl && targetUrl === rangeUrl(song, 'audio')) return resumeDirectFromStart();
         const retried = retrySingleSource(song, targetUrl);
         if (retried !== null) return retried;
         return fail('音乐暂时无法播放，请检查网络后点击重试。');
@@ -687,7 +739,7 @@ function createNurseryAudio(options) {
     try {
       if (usesVideoDriver()) {
         state.videoStartTime = position;
-        if (state.mediaKind === 'video' && position > 0 && canVerifySeek(state.currentSong, 'video')) {
+        if ((state.mediaKind === 'video' && position > 0 && canVerifySeek(state.currentSong, 'video')) || compatibleUrl(state.currentSong)) {
           nativeVideoTime = null;
           if (!shouldPlay) state.videoToken++;
           else {
@@ -695,7 +747,7 @@ function createNurseryAudio(options) {
             if (videoDriver) videoDriver.seek(position, state.videoToken);
           }
         } else if (videoDriver) videoDriver.seek(position, state.videoToken);
-      } else if (position > 0 && !fallbackAudio && canVerifySeek(state.currentSong, 'audio') && ownsAudio()) {
+      } else if (position > 0 && (!fallbackAudio || compatibleUrl(state.currentSong)) && canVerifySeek(state.currentSong, 'audio') && ownsAudio()) {
         if (shouldPlay) {
           watchNativeSeek(position, 8000);
           pendingSeek = position;
@@ -804,9 +856,13 @@ function createNurseryAudio(options) {
     if (disposed || !videoDriver || !usesVideoDriver() || token !== state.videoToken) return;
     if (state.status === 'error' && !shouldPlay && isSingleSource(state.currentSong, state.mediaKind)) return;
     const data = detail || {};
+    const streamBuffering = (type === 'waiting' || type === 'error') && state.mediaKind === 'video' && !!state.videoPlaybackUrl
+      && state.videoPlaybackUrl === compatibleUrl(state.currentSong, 'hls')
+      && (type === 'waiting' || data.fatal !== true && /\bmediaError,\s*details:\s*bufferStalledError\b/i.test(data.errMsg || '')
+        && !/\bfatal\s*[:=]\s*true\b/i.test(data.errMsg || ''));
     if (type === 'seekcomplete') {
       // The video's own (also full-screen) progress control bypasses our slider.
-      if (seekCheck || state.mediaKind !== 'video' || !canVerifySeek(state.currentSong, 'video')) return;
+      if (seekCheck && !seekCheck.segmentStall || state.mediaKind !== 'video' || !canVerifySeek(state.currentSong, 'video')) return;
       const device = platform.getDeviceInfo ? platform.getDeviceInfo() : {};
       const reported = Number(data.position);
       const position = device.platform === 'android' || state.duration && reported > state.duration + 1 ? reported / 1000 : reported;
@@ -819,7 +875,7 @@ function createNurseryAudio(options) {
       state.duration = finiteNumber(data.duration, 0) || state.duration;
       if (type === 'timeupdate') {
         const position = finiteNumber(data.currentTime, state.currentTime);
-        if (state.mediaKind === 'video') {
+        if (state.mediaKind === 'video' || state.foregroundAudio && compatibleUrl(state.currentSong)) {
           if (!shouldPlay && state.status === 'paused') return;
           nativeVideoTime = position;
           observeSeekClock(position);
@@ -833,19 +889,27 @@ function createNurseryAudio(options) {
       if (now() - lastSavedTime >= 5000) persist();
     } else if (type === 'play') {
       if (checkSleep()) return;
-      if (state.mediaKind === 'video' && token !== videoStartedToken) {
+      if (token !== videoStartedToken && (state.mediaKind === 'video' || compatibleUrl(state.currentSong))) {
         videoStartedToken = token;
-        if (state.currentTime > 0 && canVerifySeek(state.currentSong, 'video')) watchNativeSeek(state.currentTime, 8000);
+        if (compatibleUrl(state.currentSong) || state.currentTime > 0 && canVerifySeek(state.currentSong, 'video')) {
+          watchNativeSeek(state.currentTime, 8000, false, state.currentTime === 0);
+        }
       }
-      shouldPlay = true; state.status = 'playing'; state.error = '';
+      shouldPlay = true; state.status = seekCheck && seekCheck.firstFrame ? 'loading' : 'playing'; state.error = '';
     } else if (type === 'pause') {
-      if (seekCheck && state.mediaKind === 'video') {
+      if (seekCheck && usesVideoDriver()) {
         clearSeekCheck(); state.videoStartTime = state.currentTime; state.videoToken++;
       }
       shouldPlay = false; state.status = 'paused'; persist();
-    } else if (type === 'waiting') {
+    } else if (type === 'waiting' || streamBuffering) {
       if (!shouldPlay) return;
       state.status = 'loading';
+      // WeChat can report this recoverable HLS stall between segments. Repeated
+      // notifications share one deadline, and advancing frames clear it.
+      if (streamBuffering && !seekCheck) {
+        watchNativeSeek(state.currentTime, 12000, true);
+        seekCheck.segmentStall = true;
+      }
     } else if (type === 'ended') {
       if (seekCheck && state.duration > seekCheck.target + 2) return useSeekFallback();
       clearSeekCheck();
@@ -857,7 +921,7 @@ function createNurseryAudio(options) {
       const song = state.currentSong, video = song.video;
       if (isSingleSource(song, state.mediaKind)) {
         if (!shouldPlay || checkSleep()) return;
-        if (!errorPlaybackUrl && state.videoPlaybackUrl) return resumeDirectFromStart();
+        if (!compatibleUrl(song) && !errorPlaybackUrl && state.videoPlaybackUrl) return resumeDirectFromStart();
         const source = state.foregroundAudio ? state.foregroundUrl : state.videoPlaybackUrl || video.url;
         const retried = retrySingleSource(song, source, data);
         if (retried !== null) return retried;

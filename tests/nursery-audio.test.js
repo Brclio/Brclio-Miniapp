@@ -293,6 +293,7 @@ const shortSong = {
   audio: { url: 'https://media.bornforthis.cn/originals/2QkhX7R7K7U/audio.webm', format: 'webm' },
   video: { url: 'https://media.bornforthis.cn/originals/2QkhX7R7K7U/video.mp4', format: 'mp4' }
 };
+const shortCompatible = 'https://pocket.bornforthis.cn/api/nursery/compatible/2QkhX7R7K7U/video.mp4';
 const shortRange = 'https://pocket.bornforthis.cn/api/nursery/media/2QkhX7R7K7U/';
 
 function videoHost(h) {
@@ -493,22 +494,17 @@ test('a failed direct WebM seek switches to the same audio via the range endpoin
   h.audio.dispose();
 });
 
-test('a missing range endpoint leaves the original track playable and reports the lost seek', () => {
+test('an unavailable audio range route switches to the compatible AAC soundtrack at the requested position', () => {
   const h = host({ songs: [shortSong], resetsWebm: true });
   h.audio.play(shortSong.id); h.fire('Play'); h.audio.seek(23); h.advance(1900);
   h.fire('Error', { errCode: 10004 });
-  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortRange + 'audio.webm', shortSong.audio.url]);
-  assert.equal(h.player.startTime, 0);
-  assert.match(h.calls.notices.at(-1), /无法跳转/);
-  h.fire('Play'); h.player.currentTime = 5; h.fire('TimeUpdate');
-  h.audio.pause(); h.audio.play(); h.advance(9000);
+  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortRange + 'audio.webm', shortCompatible]);
+  assert.equal(h.player.startTime, 23);
+  h.fire('Play'); h.player.currentTime = 23.6; h.fire('TimeUpdate');
+  h.audio.pause(); h.audio.play(); h.advance(95000);
+  assert.equal(h.audio.getState().currentTime, 23.6);
   assert.equal(h.calls.sources.length, 3);
-  h.fire('Play'); h.audio.seek(17); h.advance(2000);
-  assert.equal(h.calls.sources.at(-1), shortRange + 'audio.webm', 'another deliberate seek may retry after an outage');
-  h.fire('Play'); h.player.currentTime = 17.6; h.fire('TimeUpdate'); h.advance(12000);
-  assert.equal(h.calls.sources.length, 4);
-  assert.equal(h.audio.getState().currentTime, 17.6);
-  assert.equal(h.calls.notices.length, 1);
+  assert.deepEqual(h.calls.notices, []);
   h.audio.dispose();
 });
 
@@ -546,9 +542,11 @@ test('an MP4 that resumes at zero switches to the same visible video and ignores
   h.audio.play(shortSong.id, { mediaKind: 'video' });
   const first = h.audio.getState().videoToken;
   h.audio.videoEvent(first, 'play'); h.audio.seek(24);
-  h.audio.videoEvent(first, 'timeupdate', { currentTime: 0.6 }); h.advance(2000);
+  h.audio.videoEvent(first, 'timeupdate', { currentTime: 0.6 }); h.advance(7900);
+  assert.equal(h.audio.getState().videoToken, first);
+  h.advance(101);
   const state = h.audio.getState(), token = state.videoToken;
-  assert.equal(state.videoPlaybackUrl, shortRange + 'video.mp4');
+  assert.equal(state.videoPlaybackUrl, shortCompatible);
   assert.equal(state.mediaKind, 'video');
   assert.equal(state.videoStartTime, 24);
   assert.deepEqual(actions.at(-1), ['play', token]);
@@ -557,9 +555,9 @@ test('an MP4 that resumes at zero switches to the same visible video and ignores
   assert.equal(h.audio.getState().currentTime, 24.6);
   assert.deepEqual(h.calls.sources, []);
   h.audio.videoEvent(token, 'error');
-  assert.equal(h.audio.getState().videoPlaybackUrl, '');
-  assert.equal(h.audio.getState().videoStartTime, 0);
-  assert.match(h.calls.notices.at(-1), /无法跳转/);
+  assert.equal(h.audio.getState().videoPlaybackUrl, shortRange + 'video.mp4');
+  assert.equal(h.audio.getState().videoStartTime, 24.6);
+  assert.deepEqual(h.calls.notices, []);
   h.audio.dispose();
 });
 
@@ -590,9 +588,9 @@ test('a seek from the native video control also keeps the target when actual MP4
   const token = h.audio.getState().videoToken;
   h.audio.videoEvent(token, 'play'); h.audio.videoEvent(token, 'timeupdate', { currentTime: 6, duration: 48 });
   h.audio.videoEvent(token, 'seekcomplete', { position: 24000 });
-  h.audio.videoEvent(token, 'timeupdate', { currentTime: 0.6 }); h.advance(1900);
+  h.audio.videoEvent(token, 'timeupdate', { currentTime: 0.6 }); h.advance(8000);
   assert.equal(h.audio.getState().videoStartTime, 24);
-  assert.equal(h.audio.getState().videoPlaybackUrl, shortRange + 'video.mp4');
+  assert.equal(h.audio.getState().videoPlaybackUrl, shortCompatible);
   h.audio.dispose();
 });
 
@@ -602,7 +600,10 @@ test('cold MP4 range requests can wait for data and stationary frames without lo
   h.audio.play(shortSong.id, { mediaKind: 'video' });
   const direct = h.audio.getState().videoToken;
   h.audio.videoEvent(direct, 'play'); h.audio.seek(12);
-  h.audio.videoEvent(direct, 'timeupdate', { currentTime: 0.4 }); h.advance(2000);
+  h.audio.videoEvent(direct, 'timeupdate', { currentTime: 0.4 }); h.advance(8000);
+  const compatible = h.audio.getState();
+  assert.equal(compatible.videoPlaybackUrl, shortCompatible);
+  h.audio.videoEvent(compatible.videoToken, 'error');
   const routed = h.audio.getState().videoToken;
   h.advance(15000);
   h.audio.videoEvent(routed, 'loadedmetadata', { duration: 48 });
@@ -617,16 +618,18 @@ test('cold MP4 range requests can wait for data and stationary frames without lo
   h.audio.dispose();
 });
 
-test('a cold audio range route checks genuine native progress after buffering and falls back once if it still plays from zero', () => {
+test('a cold audio range route checks genuine native progress after buffering and keeps the requested time on the compatible recording if the original resets', () => {
   const h = host({ songs: [shortSong], resetsWebm: true });
   h.audio.play(shortSong.id); h.fire('Play'); h.audio.seek(23); h.advance(2000);
   h.fire('Canplay'); h.player.currentTime = 0; h.fire('TimeUpdate'); h.advance(12000);
   assert.equal(h.calls.sources.at(-1), shortRange + 'audio.webm');
   h.player.currentTime = 0.3; h.fire('TimeUpdate'); h.advance(1000);
   h.player.currentTime = 1.3; h.fire('TimeUpdate'); h.advance(4000);
-  assert.equal(h.calls.sources.at(-1), shortSong.audio.url);
-  assert.equal(h.audio.getState().currentTime, 0);
-  assert.equal(h.calls.notices.length, 1);
+  assert.equal(h.calls.sources.at(-1), shortCompatible);
+  assert.equal(h.player.startTime, 23);
+  h.fire('Play'); h.player.currentTime = 23.5; h.fire('TimeUpdate');
+  assert.equal(h.audio.getState().currentTime, 23.5);
+  assert.equal(h.calls.notices.length, 0);
   assert.equal(h.timers.size, 0);
   h.audio.dispose();
 });
@@ -708,7 +711,7 @@ test('an HLS background decoder error hands off to the on-page audio stream and 
   h.audio.dispose();
 });
 
-test('a single retries its network-failed WebM on the same-origin route before using the paired video soundtrack', () => {
+test('a single retries its network-failed WebM on the same-origin route before using the compatible AAC soundtrack in the background', () => {
   const h = host({ songs: [shortSong, songs[0]] });
   videoHost(h);
   h.audio.play(shortSong.id);
@@ -721,11 +724,10 @@ test('a single retries its network-failed WebM on the same-origin route before u
   h.fire('Error', { errCode: 10002, src: shortSong.audio.url });
   assert.equal(h.calls.sources.length, 2);
   h.fire('Error', { errCode: 10004 });
-  assert.equal(h.calls.sources.at(-1), shortSong.video.url);
+  assert.equal(h.calls.sources.at(-1), shortCompatible);
   assert.equal(h.player.startTime, 9);
   assert.equal(h.audio.getState().foregroundAudio, false);
-  h.fire('Error', { errCode: 10002 });
-  assert.equal(h.calls.sources.at(-1), shortRange + 'video.mp4');
+
   h.fire('Play'); h.player.currentTime = 10.2; h.fire('TimeUpdate');
   assert.equal(h.audio.getState().mediaKind, 'audio');
   assert.equal(h.audio.getState().currentTime, 10.2);
@@ -739,13 +741,13 @@ test('a WebM format error tries the paired MP4 soundtrack and exhausts foregroun
   const { actions } = videoHost(h);
   h.audio.play(shortSong.id);
   h.fire('Error', { errCode: 10004 });
-  assert.equal(h.calls.sources.at(-1), shortSong.video.url);
-  h.fire('Error'); h.fire('Error');
-  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortSong.video.url, shortRange + 'video.mp4']);
+  assert.equal(h.calls.sources.at(-1), shortCompatible);
+  h.fire('Error');
+  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortCompatible]);
   const first = h.audio.getState();
   assert.equal(first.mediaKind, 'audio');
   assert.equal(first.foregroundAudio, true);
-  assert.equal(first.foregroundUrl, shortSong.video.url);
+  assert.equal(first.foregroundUrl, shortCompatible);
   h.audio.videoEvent(first.videoToken, 'error');
   const proxy = h.audio.getState();
   assert.equal(proxy.foregroundUrl, shortRange + 'video.mp4');
@@ -763,20 +765,23 @@ test('a WebM format error tries the paired MP4 soundtrack and exhausts foregroun
   h.audio.dispose();
 });
 
-test('a visible MP4 start error stays in video and can retry from the direct source after both URLs fail', () => {
+test('a visible MP4 start error stays in video and can retry from the direct source after all three URLs fail', () => {
   const h = host({ songs: [shortSong, songs[0]] });
   const { actions } = videoHost(h);
   h.audio.play(shortSong.id, { mediaKind: 'video' });
   const directToken = h.audio.getState().videoToken;
   h.audio.videoEvent(directToken, 'error');
   const state = h.audio.getState();
-  assert.equal(state.videoPlaybackUrl, shortRange + 'video.mp4');
+  assert.equal(state.videoPlaybackUrl, shortCompatible);
   assert.equal(state.foregroundAudio, false);
   assert.equal(state.mediaKind, 'video');
   assert.notEqual(state.videoToken, directToken);
   assert.deepEqual(actions.at(-1), ['play', state.videoToken]);
   h.audio.videoEvent(directToken, 'error');
   h.audio.videoEvent(state.videoToken, 'error');
+  const last = h.audio.getState();
+  assert.equal(last.videoPlaybackUrl, shortRange + 'video.mp4');
+  h.audio.videoEvent(last.videoToken, 'error');
   assert.equal(h.audio.getState().status, 'error');
   h.audio.videoEvent(state.videoToken, 'ended');
   assert.equal(h.audio.getState().status, 'error');
@@ -809,23 +814,223 @@ test('pausing or changing songs cancels pending single recovery and ignores rele
   h.audio.dispose();
 });
 
-test('a same-origin M4A error stops after one retry and does not switch to the video soundtrack', () => {
+test('an M4A error also recovers using compatible AAC audio and keeps the audio interface', () => {
   const id = 'PIWYVP6hBEM', url = 'https://media.bornforthis.cn/originals/' + id + '/audio.m4a';
   const song = { ...shortSong, id: 'sss-' + id, work_id: id, url, audio: { format: 'm4a', url },
     video: { format: 'mp4', url: 'https://media.bornforthis.cn/originals/' + id + '/video.mp4' } };
   const h = host({ songs: [song] });
   videoHost(h); h.audio.play(song.id);
-  h.fire('Error', { errCode: 10002 }); h.fire('Error', { errCode: 10002 }); h.fire('Error', { errCode: 10002 });
-  assert.deepEqual(h.calls.sources, [url, 'https://pocket.bornforthis.cn/api/nursery/media/' + id + '/audio.m4a']);
-  assert.equal(h.audio.getState().status, 'error');
+  h.fire('Error', { errCode: 10002 }); h.fire('Error', { errCode: 10002 }); h.fire('Error', { errCode: 10004 });
+  const compatible = 'https://pocket.bornforthis.cn/api/nursery/compatible/' + id + '/video.mp4';
+  assert.deepEqual(h.calls.sources, [url, 'https://pocket.bornforthis.cn/api/nursery/media/' + id + '/audio.m4a', compatible]);
+  const state = h.audio.getState();
+  assert.equal(state.mediaKind, 'audio');
+  assert.equal(state.foregroundUrl, compatible);
+  h.audio.videoEvent(state.videoToken, 'timeupdate', { currentTime: 0.7 });
+  assert.equal(h.audio.getState().status, 'playing');
   h.audio.dispose();
 });
 
 test('synchronous source failures exhaust background alternatives without recursively replaying from zero', () => {
   const h = host({ songs: [shortSong], sourceThrows: true });
   assert.equal(h.audio.play(shortSong.id), false);
-  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortRange + 'audio.webm', shortSong.video.url, shortRange + 'video.mp4']);
+  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortRange + 'audio.webm', shortCompatible, shortRange + 'video.mp4']);
   assert.equal(h.audio.getState().status, 'error');
   assert.equal(h.timers.size, 0);
   h.audio.dispose();
+});
+
+test('metadata, play and waiting without a first frame switch the visible video after eight seconds, including from zero', () => {
+  const h = host({ songs: [shortSong] });
+  videoHost(h);
+  h.audio.play(shortSong.id, { mediaKind: 'video' });
+  const original = h.audio.getState().videoToken;
+  h.audio.videoEvent(original, 'loadedmetadata', { duration: 48 });
+  h.audio.videoEvent(original, 'play'); h.audio.videoEvent(original, 'waiting');
+  h.audio.videoEvent(original, 'timeupdate', { currentTime: 0 });
+  h.advance(7999);
+  assert.equal(h.audio.getState().videoPlaybackUrl, '');
+  h.advance(1);
+  const replacement = h.audio.getState();
+  assert.equal(replacement.videoPlaybackUrl, shortCompatible);
+  assert.equal(replacement.videoStartTime, 0);
+  assert.equal(replacement.mediaKind, 'video');
+  assert.equal(replacement.status, 'loading');
+  h.audio.videoEvent(original, 'timeupdate', { currentTime: 23 });
+  h.audio.videoEvent(original, 'ended');
+  h.audio.videoEvent(replacement.videoToken, 'loadedmetadata', { duration: 48 });
+  h.advance(32000);
+  assert.equal(h.audio.getState().videoToken, replacement.videoToken);
+  h.audio.videoEvent(replacement.videoToken, 'timeupdate', { currentTime: 0.32 });
+  h.advance(90000);
+  assert.equal(h.audio.getState().videoPlaybackUrl, shortCompatible);
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.timers.size, 0);
+  h.audio.dispose();
+});
+
+test('a silent background source uses the compatible AAC soundtrack, while advancing audio and first-frame video keep their original URL', () => {
+  const h = host({ songs: [shortSong] });
+  videoHost(h);
+  h.audio.play(shortSong.id); h.advance(8000);
+  assert.deepEqual(h.calls.sources, [shortSong.audio.url, shortCompatible]);
+  assert.equal(h.audio.getState().foregroundAudio, false);
+  h.player.currentTime = 0.32; h.fire('TimeUpdate'); h.advance(90000);
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.timers.size, 0);
+  h.audio.dispose();
+
+  const dropped = host({ songs: [shortSong] });
+  dropped.audio.play(shortSong.id);
+  // Some native decoders drop the rejected handle without an Error or Stop event.
+  dropped.player.src = '';
+  dropped.advance(8000);
+  assert.equal(dropped.calls.sources.at(-1), shortCompatible);
+  dropped.audio.dispose();
+
+  const good = host({ songs: [shortSong] });
+  videoHost(good);
+  good.audio.play(shortSong.id); good.fire('Play');
+  good.player.currentTime = 0.24; good.fire('TimeUpdate'); good.advance(8000);
+  assert.deepEqual(good.calls.sources, [shortSong.audio.url]);
+  good.audio.setMediaKind('video');
+  const token = good.audio.getState().videoToken;
+  good.audio.videoEvent(token, 'timeupdate', { currentTime: 0.65 }); good.advance(90000);
+  assert.equal(good.audio.getState().videoPlaybackUrl, '');
+  assert.equal(good.timers.size, 0);
+  good.audio.dispose();
+});
+
+test('stationary video clocks cannot confirm a seek and all cold decoder failures preserve the time until explicit retry', () => {
+  const h = host({ songs: [shortSong] });
+  const { actions } = videoHost(h);
+  h.audio.play(shortSong.id, { mediaKind: 'video' });
+  const first = h.audio.getState().videoToken;
+  h.audio.videoEvent(first, 'timeupdate', { currentTime: 1.4 });
+  h.audio.seek(23);
+  h.audio.videoEvent(first, 'timeupdate', { currentTime: 23 });
+  h.advance(8000);
+  const replacement = h.audio.getState().videoToken;
+  assert.equal(h.audio.getState().videoPlaybackUrl, shortCompatible);
+  h.audio.videoEvent(replacement, 'loadedmetadata', { duration: 48 }); h.advance(60000);
+  const proxy = h.audio.getState().videoToken;
+  assert.equal(h.audio.getState().videoPlaybackUrl, shortRange + 'video.mp4');
+  h.advance(90000);
+  assert.equal(h.audio.getState().status, 'error');
+  assert.deepEqual(actions.at(-1), ['pause', proxy]);
+  h.audio.videoEvent(proxy, 'timeupdate', { currentTime: 0.2 });
+  h.audio.videoEvent(proxy, 'ended'); h.advance(95000);
+  assert.equal(h.audio.getState().currentTime, 23);
+  assert.equal(h.timers.size, 0);
+  h.audio.play();
+  assert.equal(h.audio.getState().videoPlaybackUrl, '');
+  assert.equal(h.audio.getState().videoStartTime, 23);
+  h.audio.dispose();
+});
+
+const singlesLibrary = require('../miniprogram/lib/nursery-library');
+const largeVideo = singlesLibrary.getSong('sss-wtX9hMdLuew');
+const largeBase = 'https://pocket.bornforthis.cn/api/nursery/compatible/wtX9hMdLuew/';
+const bufferStall = { errMsg: 'HLS error, type: mediaError, details: bufferStalledError, response: "none"' };
+
+test('only the 22 large published videos request HLS, and all 431 original audio and video sources start first', () => {
+  const streamIds = new Set(require('../miniprogram/data/sss-streams'));
+  assert.equal(streamIds.size, 22);
+  const expected = new Set(streamIds);
+  const singles = singlesLibrary.listSongs('sss-video');
+  assert.equal(singles.length, 431);
+  for (const song of singles) {
+    const h = host({ songs: [song] });
+    videoHost(h);
+    h.audio.play(song.id);
+    assert.equal(h.calls.sources[0], song.audio.url);
+    h.fire('Error', { errCode: 10004 });
+    const root = 'https://pocket.bornforthis.cn/api/nursery/compatible/' + song.work_id + '/';
+    assert.equal(h.calls.sources.at(-1), root + 'video.mp4');
+    h.audio.setMediaKind('video');
+    const original = h.audio.getState();
+    assert.equal(original.videoPlaybackUrl || original.currentSong.video.url, song.video.url);
+    h.audio.videoEvent(original.videoToken, 'error');
+    const usesStream = streamIds.has(song.work_id);
+    assert.equal(h.audio.getState().videoPlaybackUrl, root + (usesStream ? 'index.m3u8' : 'video.mp4'));
+    if (usesStream) expected.delete(song.work_id);
+    h.audio.dispose();
+  }
+  assert.equal(expected.size, 0);
+});
+
+test('visible HLS can recover from a segment stall and honor the next full-screen seek without remounting', () => {
+  const h = host({ songs: [largeVideo] });
+  videoHost(h);
+  h.audio.play(largeVideo.id, { mediaKind: 'video' });
+  const original = h.audio.getState().videoToken;
+  h.audio.videoEvent(original, 'timeupdate', { currentTime: 16.2 });
+  h.audio.videoEvent(original, 'error');
+  const token = h.audio.getState().videoToken;
+  assert.equal(h.audio.getState().videoStartTime, 16.2);
+  assert.equal(h.audio.getState().videoPlaybackUrl, largeBase + 'index.m3u8');
+  h.advance(9500);
+  h.audio.videoEvent(token, 'timeupdate', { currentTime: 16.61 });
+  h.audio.videoEvent(token, 'error', bufferStall);
+  h.advance(6000);
+  h.audio.videoEvent(token, 'waiting');
+  h.advance(5500);
+  assert.equal(h.audio.getState().videoToken, token);
+  h.audio.videoEvent(token, 'timeupdate', { currentTime: 16.9 });
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.timers.size, 0);
+  h.audio.videoEvent(token, 'error', bufferStall);
+  h.audio.videoEvent(token, 'seekcomplete', { position: 60000 });
+  assert.equal(h.audio.getState().currentTime, 60);
+  h.audio.videoEvent(token, 'timeupdate', { currentTime: 60.4 });
+  h.audio.seek(12); h.audio.videoEvent(token, 'timeupdate', { currentTime: 12.4 });
+  h.advance(95000);
+  assert.equal(h.audio.getState().videoToken, token);
+  assert.equal(h.audio.getState().currentTime, 12.4);
+  assert.equal(h.timers.size, 0);
+  h.audio.dispose();
+});
+
+test('repeated HLS stalls share a deadline, fall back to compatible MP4 and the original proxy once, and keep the last frame', () => {
+  const h = host({ songs: [largeVideo] });
+  videoHost(h);
+  h.audio.play(largeVideo.id, { mediaKind: 'video' }); h.advance(8000);
+  const hls = h.audio.getState().videoToken;
+  h.audio.videoEvent(hls, 'timeupdate', { currentTime: 1.5 });
+  h.audio.videoEvent(hls, 'waiting'); h.advance(10000);
+  h.audio.videoEvent(hls, 'error', bufferStall); h.advance(1999);
+  assert.equal(h.audio.getState().videoToken, hls);
+  h.advance(1);
+  const mp4 = h.audio.getState();
+  assert.equal(mp4.videoPlaybackUrl, largeBase + 'video.mp4');
+  assert.equal(mp4.videoStartTime, 1.5);
+  h.audio.videoEvent(hls, 'timeupdate', { currentTime: 13 });
+  h.audio.videoEvent(hls, 'error', bufferStall); h.audio.videoEvent(hls, 'ended');
+  assert.equal(h.audio.getState().currentTime, 1.5);
+  h.audio.videoEvent(mp4.videoToken, 'error');
+  const last = h.audio.getState();
+  assert.equal(last.videoPlaybackUrl, 'https://pocket.bornforthis.cn/api/nursery/media/wtX9hMdLuew/video.mp4');
+  h.audio.videoEvent(last.videoToken, 'error'); h.advance(95000);
+  assert.equal(h.audio.getState().status, 'error');
+  assert.equal(h.audio.getState().currentTime, 1.5);
+  h.audio.dispose();
+});
+
+test('HLS cold starts and fatal errors are bounded and a paused or retired segment never restarts playback', () => {
+  for (const fatal of [null, { ...bufferStall, fatal: true }, { errMsg: 'manifest load failed' }]) {
+    const h = host({ songs: [largeVideo, shortSong] });
+    videoHost(h);
+    h.audio.play(largeVideo.id, { mediaKind: 'video' }); h.advance(8000);
+    const token = h.audio.getState().videoToken;
+    if (fatal) h.audio.videoEvent(token, 'error', fatal);
+    else {
+      h.advance(27000); h.audio.videoEvent(token, 'error', bufferStall); h.advance(3000);
+    }
+    assert.equal(h.audio.getState().videoPlaybackUrl, largeBase + 'video.mp4');
+    h.audio.pause(); h.audio.videoEvent(token, 'play'); h.advance(95000);
+    assert.equal(h.audio.getState().status, 'paused');
+    h.audio.play(shortSong.id); h.audio.videoEvent(token, 'ended'); h.audio.videoEvent(token, 'error', bufferStall);
+    assert.equal(h.audio.getState().currentSong.id, shortSong.id);
+    h.audio.dispose();
+  }
 });
