@@ -275,7 +275,7 @@ test('MP4 range fills one bounded, identity-free object and reuses it on another
     async match(key) {
       keys.push(key);
       if (!stored) return undefined;
-      const [, start, end] = /^bytes=(\d+)-(\d+)$/.exec(key.headers.get('Range')).map(Number);
+      const [start, end] = key.headers.get('Range').slice(6).split('-').map(Number);
       return new Response(stored.slice(start, end + 1), { status: 206, headers: {
         'Content-Type': 'video/mp4', 'Content-Length': String(end - start + 1), 'Content-Range': 'bytes ' + start + '-' + end + '/' + stored.length
       } });
@@ -301,6 +301,7 @@ test('MP4 range fills one bounded, identity-free object and reuses it on another
     const res = await worker.fetch(new Request(url + '?random=' + range, { headers: { Range: range, Authorization: 'secret', Cookie: 'private=1' } }), {});
     assert.equal(res.status, 206);
     assert.equal(res.headers.get('X-Nursery-Media-Cache'), state);
+    assert.equal(res.headers.get('Accept-Ranges'), 'bytes');
     assert.equal(res.headers.get('Cache-Control'), 'private, no-store');
     assert.equal(await res.text(), result);
   }

@@ -41,9 +41,10 @@ async function cachedVideoRange(lookup, range, state) {
     const wanted = size && interval(range, size);
     if (hit.status === 206 && hit.body && wanted && Number(match[1]) === wanted.start && Number(match[2]) === wanted.end &&
         hit.headers.get('Content-Type') === 'video/mp4' && byteCount(hit.headers.get('Content-Length')) === wanted.end - wanted.start + 1) {
-      const headers = new Headers(hit.headers);
-      headers.set('Cache-Control', 'private, no-store');
-      headers.set('X-Nursery-Media-Cache', state);
+      const headers = {
+        'Content-Type': 'video/mp4', 'Content-Range': match[0], 'Content-Length': String(wanted.end - wanted.start + 1),
+        'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'X-Nursery-Media-Cache': state
+      };
       return new Response(hit.body, { status: 206, headers });
     }
     await hit.body?.cancel();
