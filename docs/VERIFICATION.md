@@ -1,3 +1,5 @@
+> **0.1.19 儿歌播放器** 的完整核查及各阶段提交情况见[育儿音乐发布记录](NURSERY_MUSIC.md)。
+
 > **0.1.17 儿歌播放器新地址**：小程序发布阶段见 [NURSERY_MUSIC.md](NURSERY_MUSIC.md)。
 
 > **0.1.16 博客下线**：本版核查与发布阶段见 [BLOG_RELEASE.md](BLOG_RELEASE.md)。

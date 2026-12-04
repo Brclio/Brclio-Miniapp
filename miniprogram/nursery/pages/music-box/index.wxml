@@ -1,36 +1,135 @@
 <view class="page-shell nursery-shell">
-  <view class="nursery-heading"><view><text class="eyebrow">LITTLE MOMENTS / 育儿</text><view class="nursery-title serif">把陪伴，唱成歌。</view><view class="nursery-intro">熟悉的旋律，陪宝贝慢慢长大。</view></view><view class="library-stamp"><text class="stamp-count serif">{{total}}</text><text class="stamp-unit">首儿歌</text></view></view>
-
-  <view class="music-player" id="music-player">
-    <view class="player-topline"><text class="player-label">儿歌陪伴</text><view class="player-status"><text class="status-light {{isPlaying ? 'status-light-on' : ''}}"></text><text>{{statusText}}</text></view></view>
-    <view class="now-playing">
-      <image wx:if="{{!coverFailures[currentSong.id]}}" class="now-cover" src="{{currentSong.cover}}" mode="aspectFill" data-id="{{currentSong.id}}" binderror="onCoverError" aria-label="{{currentSong.title}}的歌曲封面" />
+  <view class="play-column">
+  <view class="music-player {{mediaKind === 'video' && videoNodes.length ? 'video-player' : ''}}" id="music-player">
+    <view class="player-topline">
+      <view class="player-status"><text class="status-light {{isPlaying ? 'status-light-on' : ''}}"></text>{{statusText}}<text wx:if="{{mediaKind === 'audio' && (audioBackend === 'inner' || foregroundAudio)}}" aria-label="当前微信仅支持前台播放">· 仅前台播放</text></view>
+      <view class="player-links">
+        <view class="player-link open-search" aria-role="button" data-picker="search" bindtap="openPicker" hover-class="button-pressed" aria-label="搜索全曲库"><text class="search-symbol" aria-hidden="true"></text>搜索</view>
+        <view class="player-link open-favorites" aria-role="button" data-picker="favorites" bindtap="openPicker" hover-class="button-pressed"><text class="link-heart" aria-hidden="true">♡</text>我的最爱</view>
+      </view>
+    </view>
+    <view class="media-display"><view class="now-playing">
+      <image wx:if="{{!coverFailures[currentSong.id]}}" class="now-cover" src="{{currentSong.cover}}" mode="aspectFill" data-id="{{currentSong.id}}" binderror="onCoverError" aria-label="{{nowTitle}}的歌曲封面" />
       <view wx:else class="now-cover cover-fallback" aria-hidden="true">♪</view>
-      <view class="now-song"><view class="now-caption">{{isPlaying ? 'NOW PLAYING' : 'READY TO PLAY'}}</view><view class="now-title serif">{{currentSong.title}}</view><view class="now-artist">{{currentSong.artist}} · {{currentSong.scene === 'sleep' ? '睡前轻听' : '快乐陪伴'}}</view></view>
+      <view class="now-song"><view class="now-title" bindtap="showSongTitle" aria-label="{{nowTitle}}">{{nowTitle}}</view><view class="now-byline"><view class="now-artist">{{currentSong.artist}}</view>
+        <button wx:if="{{currentSong.audio && currentSong.video}}" class="switch-medium" style="width: auto;" data-kind="{{mediaKind}}" bindtap="switchMedium"><text aria-hidden="true" class="medium-icon">{{mediaKind === 'audio' ? '▷' : '♫'}}</text>{{mediaKind === 'audio' ? '看视频' : '听音频'}}</button></view>
+      </view>
       <button class="favorite-button {{favorite ? 'is-favorite' : ''}}" style="width: auto; display: flex;" bindtap="toggleFavorite" hover-class="button-pressed" aria-label="{{favorite ? '取消收藏当前歌曲' : '收藏当前歌曲'}}"><text aria-hidden="true">{{favorite ? '♥' : '♡'}}</text></button>
     </view>
-    <view class="seek-area"><slider class="music-slider" min="0" max="{{duration || 1}}" step="1" value="{{currentTime}}" disabled="{{status === 'idle' || status === 'error'}}" bindchanging="previewSeek" bindchange="seekSong" activeColor="#2b7fd8" backgroundColor="#cbdceb" block-color="#2b7fd8" block-size="16" aria-label="歌曲播放进度" /><view class="time-row"><text>{{currentTimeText}}</text><text>{{durationText}}</text></view></view>
-    <view class="playback-controls">
-      <button class="skip-button" style="width: auto; display: flex;" bindtap="previousSong" hover-class="button-pressed" aria-label="上一首"><view class="skip-icon skip-back" aria-hidden="true"><view class="skip-triangle"></view></view><text>上一首</text></button>
-      <button class="main-play-button" style="width: 60px; display: flex;" bindtap="togglePlayback" hover-class="button-pressed" aria-label="{{isPlaying || isLoading ? '暂停播放' : '播放儿歌'}}"><view wx:if="{{isPlaying || isLoading}}" class="pause-icon" aria-hidden="true"><view class="pause-bar"></view><view class="pause-bar"></view></view><view wx:else class="play-icon" aria-hidden="true"></view></button>
-      <button class="skip-button" style="width: auto; display: flex;" bindtap="nextSong" hover-class="button-pressed" aria-label="下一首"><view class="skip-icon" aria-hidden="true"><view class="skip-triangle"></view></view><text>下一首</text></button>
+    <view wx:for="{{videoNodes}}" wx:key="token" class="{{item.audioOnly ? 'foreground-sound' : 'video-frame'}}" aria-hidden="{{item.audioOnly}}"><video class="song-video" id="song-video-{{item.token}}" src="{{item.url}}" data-token="{{item.token}}" initial-time="{{item.start}}" controls="{{!item.audioOnly}}" autoplay="{{false}}" poster="{{currentSong.cover}}" show-center-play-btn="{{!item.audioOnly}}" bindloadedmetadata="onVideoEvent" bindseekcomplete="onVideoEvent" bindplay="onVideoEvent" bindpause="onVideoEvent" bindtimeupdate="onVideoEvent" bindwaiting="onVideoEvent" bindended="onVideoEvent" binderror="onVideoEvent" /></view>
     </view>
-    <view class="player-tools"><button class="player-tool" style="width: auto; display: flex;" bindtap="changeMode" hover-class="button-pressed" aria-label="切换播放模式，当前{{modeText}}"><text class="tool-symbol" aria-hidden="true">{{mode === 'shuffle' ? '⤨' : mode === 'repeat-one' ? '↻' : '⇄'}}</text><text>{{modeText}}</text></button><view class="tool-divider"></view><button class="player-tool timer-tool" style="width: auto; display: flex;" bindtap="chooseSleepTimer" hover-class="button-pressed" aria-label="设置定时停止，当前{{sleepText}}"><text class="tool-symbol" aria-hidden="true">◷</text><text>{{sleepText}}</text></button></view>
+    <view aria-role="button" class="lyric-preview {{lyricIndex >= 0 ? 'preview-active' : ''}}" bindtap="openLyrics" hover-class="button-pressed" aria-label="展开《{{nowTitle}}》的滚动歌词">
+      <view class="preview-lines" wx:if="{{displayLyric}}">
+        <text wx:if="{{displayLyric.en && (!bilingual || language !== 'zh')}}" class="preview-line">{{displayLyric.en}}</text>
+        <text wx:if="{{displayLyric.zh && (!bilingual || language !== 'en')}}" class="preview-line {{bilingual && language === 'both' ? 'preview-translation' : ''}}">{{displayLyric.zh}}</text>
+      </view>
+      <view wx:else class="preview-lines preview-message">{{lyricMessage}}</view>
+      <view class="expand-mark" aria-hidden="true"></view>
+    </view>
+    <view class="seek-area"><slider class="music-slider" min="0" max="{{duration || 1}}" step="1" value="{{currentTime}}" disabled="{{status === 'idle' || status === 'error'}}" bindchanging="previewSeek" bindchange="seekSong" activeColor="#426777" backgroundColor="#d9e1e2" block-color="#426777" block-size="12" aria-label="歌曲播放进度" /><view class="time-row"><text>{{currentTimeText}}</text><text>{{durationText}}</text></view></view>
+    <view class="playback-controls">
+      <button class="player-tool" style="width: auto; display: flex;" bindtap="changeMode" hover-class="button-pressed" aria-label="切换播放模式，当前{{modeText}}"><text class="tool-symbol" aria-hidden="true">{{mode === 'shuffle' ? '⤨' : mode === 'repeat-one' ? '↻' : '⇄'}}</text><text>{{mode === 'shuffle' ? '随机' : mode === 'repeat-one' ? '单曲' : '顺序'}}</text></button>
+      <button class="skip-button" style="width: auto; display: flex;" bindtap="previousSong" hover-class="button-pressed" aria-label="上一首"><view class="skip-icon skip-back" aria-hidden="true"><view class="skip-triangle"></view></view></button>
+      <button class="main-play-button" style="width: 44px; display: flex;" bindtap="togglePlayback" hover-class="button-pressed" aria-label="{{isPlaying || isLoading ? '暂停播放' : '播放儿歌'}}"><view wx:if="{{isPlaying || isLoading}}" class="pause-icon" aria-hidden="true"><view class="pause-bar"></view><view class="pause-bar"></view></view><view wx:else class="play-icon" aria-hidden="true"></view></button>
+      <button class="skip-button" style="width: auto; display: flex;" bindtap="nextSong" hover-class="button-pressed" aria-label="下一首"><view class="skip-icon" aria-hidden="true"><view class="skip-triangle"></view></view></button>
+      <button class="player-tool timer-tool" style="width: auto; display: flex;" bindtap="chooseSleepTimer" hover-class="button-pressed" aria-label="设置定时停止，当前{{sleepText}}"><text class="tool-symbol" aria-hidden="true">◷</text><text>{{sleepActive ? currentSleepClock : '定时'}}</text></button>
+    </view>
   </view>
   <view wx:if="{{error}}" class="audio-error" role="alert"><view><view class="error-title">这首歌暂时没能播放</view><view class="error-copy">{{error}}</view></view><button class="retry-button" style="width: auto; display: flex;" bindtap="retryPlayback" hover-class="button-pressed">重试</button></view>
   <view wx:if="{{sleepActive}}" class="storage-notice">定时停止需保持小程序在前台。</view>
-  <view wx:if="{{audioBackend === 'inner'}}" class="storage-notice">当前微信仅支持前台播放。</view>
   <view wx:if="{{storageNotice}}" class="storage-notice" role="alert">{{storageNotice}}</view>
-  <view class="listening-note"><text class="note-note" aria-hidden="true">♪</text><text>点一下就播放，让旋律陪你腾出双手。</text></view>
 
-  <view class="scene-section"><view class="section-heading"><view class="section-title serif">此刻，想听什么？</view><text class="section-english">PICK A MOOD</text></view><view class="scene-tabs"><button wx:for="{{scenes}}" wx:key="id" class="scene-tab {{scene === item.id ? 'scene-selected' : ''}}" style="display: flex;" data-scene="{{item.id}}" bindtap="switchScene" hover-class="button-pressed" aria-label="{{item.title}}{{scene === item.id ? '，已选择' : ''}}"><text class="scene-symbol" aria-hidden="true">{{item.symbol}}</text><text>{{item.title}}</text></button></view></view>
-
-  <view class="playlist-section"><view class="section-heading playlist-heading"><view class="section-title serif">{{listTitle}}<text class="song-count">{{songs.length}} 首</text></view><text class="playlist-hint">点歌即播</text></view><view class="song-search"><text class="search-symbol" aria-hidden="true"></text><input class="search-input" value="{{query}}" bindinput="searchSongs" placeholder="搜索歌名，比如 小星星" placeholder-class="search-placeholder" maxlength="80" confirm-type="search" aria-label="搜索儿歌歌名" /><button wx:if="{{query}}" class="clear-search" style="width: auto; display: flex;" bindtap="clearSearch" hover-class="button-pressed" aria-label="清空搜索">×</button></view>
+  </view>
+  <view class="list-column" id="library">
+  <view class="nursery-heading"><view class="nursery-title serif">专辑</view>
+    <button class="refresh-library" style="width: auto; display: flex; margin: 0 0 0 auto;" bindtap="refreshLibrary" disabled="{{refreshing}}" hover-class="button-pressed" aria-label="{{refreshing ? '正在更新曲库' : '刷新曲库'}}"><text class="refresh-glyph" aria-hidden="true">↻</text><text>{{refreshing ? '刷新中' : '刷新曲库'}}</text></button>
+  </view>
+  <view class="album-tabs" aria-label="儿歌专辑">
+    <button wx:for="{{albums}}" wx:key="id" class="album-tab sleeve-{{item.id}} {{album === item.id ? 'album-active' : ''}}" style="width: 100%; display: flex;" data-album="{{item.id}}" bindtap="switchAlbum" aria-label="{{item.title}}，{{item.subtitle}}，{{item.medium}}，{{item.count}} 首{{album === item.id ? '，已选择' : ''}}">
+      <image class="album-cover" src="{{item.cover}}" mode="aspectFill" aria-hidden="true"/>
+      <view class="album-copy"><view class="album-name">{{item.title}}</view><view class="album-byline">{{item.subtitle}}<text class="album-dot">·</text>{{item.medium}}</view></view>
+      <view class="album-end"><text class="album-count">{{item.count}} 首</text><text class="album-marker" aria-hidden="true">{{album === item.id ? '✓' : '›'}}</text></view>
+    </button>
+  </view>
+  <view class="playlist-section" id="playlist">
+    <view class="section-heading"><view class="section-title serif">{{listTitle}}<text class="song-count">{{resultCount}} 首</text></view></view>
+    <view class="scene-tabs"><button wx:for="{{scenes}}" wx:key="id" class="scene-tab {{scene === item.id ? 'scene-selected' : ''}}" style="width: auto;" data-scene="{{item.id}}" bindtap="switchScene" aria-label="{{item.title}}{{scene === item.id ? '，已选择' : ''}}">{{item.title}}</button></view>
+    <view class="song-search"><text class="search-symbol" aria-hidden="true"></text><input class="search-input" value="{{query}}" bindinput="searchSongs" placeholder="搜索当前专辑的歌名" placeholder-class="search-placeholder" maxlength="80" confirm-type="search" aria-label="搜索儿歌歌名" /><button wx:if="{{query}}" class="clear-search" style="width: auto; display: flex;" bindtap="clearSearch" hover-class="button-pressed" aria-label="清空搜索">×</button></view>
     <view class="song-list">
-      <view wx:for="{{songs}}" wx:key="id" class="song-row {{item.selected ? 'song-selected' : ''}}"><button class="song-pick" style="display: flex; flex: 1;" data-id="{{item.id}}" bindtap="playSong" hover-class="song-pressed" aria-label="{{item.playing ? '暂停' : '播放'}}{{item.title}}"><view class="song-art"><image wx:if="{{!coverFailures[item.id]}}" class="song-cover" src="{{item.cover}}" mode="aspectFill" lazy-load="true" data-id="{{item.id}}" binderror="onCoverError" aria-hidden="true" /><view wx:else class="song-cover cover-fallback" aria-hidden="true">♪</view><view wx:if="{{item.playing}}" class="song-playing-mark" aria-hidden="true"><view class="sound-bars"><view class="sound-bar"></view><view class="sound-bar sound-bar-tall"></view><view class="sound-bar sound-bar-short"></view></view></view></view><view class="song-info"><view class="song-title">{{item.title}}</view><view class="song-meta">{{item.sceneLabel}}<text>·</text>{{item.durationText}}</view></view><view class="row-play" aria-hidden="true"><view wx:if="{{item.playing}}" class="small-pause"><view class="small-pause-bar"></view><view class="small-pause-bar"></view></view><view wx:else class="small-play"></view></view></button><button class="row-favorite {{item.favorite ? 'is-favorite' : ''}}" style="width: auto; display: flex;" data-id="{{item.id}}" bindtap="toggleFavorite" hover-class="button-pressed" aria-label="{{item.favorite ? '取消收藏' : '收藏'}}{{item.title}}">{{item.favorite ? '♥' : '♡'}}</button></view>
+      <view wx:for="{{songs}}" wx:key="id" class="song-row {{item.selected ? 'song-selected' : ''}}"><button class="song-pick" style="display: flex; flex: 1;" data-id="{{item.id}}" bindtap="playSong" hover-class="song-pressed" aria-label="{{item.playing ? '暂停' : '播放'}}{{item.title}}"><view class="song-art"><image wx:if="{{!coverFailures[item.id]}}" class="song-cover" src="{{item.cover}}" mode="aspectFill" lazy-load="true" data-id="{{item.id}}" binderror="onCoverError" aria-hidden="true" /><view wx:else class="song-cover cover-fallback" aria-hidden="true">♪</view><view wx:if="{{item.playing}}" class="song-playing-mark" aria-hidden="true"><view class="sound-bars"><view class="sound-bar"></view><view class="sound-bar sound-bar-tall"></view><view class="sound-bar sound-bar-short"></view></view></view></view><view class="song-info"><view class="song-title">{{item.title}}</view><view class="song-meta">{{item.sceneLabel}}<text wx:if="{{item.durationText}}">·</text>{{item.durationText}}</view></view><view class="row-play" aria-hidden="true"><view wx:if="{{item.playing}}" class="small-pause"><view class="small-pause-bar"></view><view class="small-pause-bar"></view></view><view wx:else class="small-play"></view></view></button><button class="row-favorite {{item.favorite ? 'is-favorite' : ''}}" style="width: auto; display: flex;" data-id="{{item.id}}" bindtap="toggleFavorite" hover-class="button-pressed" aria-label="{{item.favorite ? '取消收藏' : '收藏'}}{{item.title}}">{{item.favorite ? '♥' : '♡'}}</button></view>
     </view>
     <view wx:if="{{!songs.length}}" class="empty-songs"><text class="empty-symbol" aria-hidden="true">{{query ? '♪' : '♡'}}</text><view class="empty-title serif">{{emptyTitle}}</view><view class="empty-copy">{{emptyCopy}}</view></view>
   </view>
-  <view class="nursery-footer"><text>Brclio / 儿歌陪伴</text><text>小小旋律，长长陪伴。</text></view>
+  <view wx:if="{{pages > 1}}" class="list-pages"><button data-delta="-1" bindtap="pageList" disabled="{{pageNumber <= 1}}">上一页</button><text>{{pageNumber}} / {{pages}}</text><button data-delta="1" bindtap="pageList" disabled="{{pageNumber >= pages}}">下一页</button></view>
+  </view>
 </view>
-<view wx:if="{{compact && status !== 'idle'}}" class="compact-player"><button class="compact-song" style="display: flex; flex: 1;" bindtap="scrollToPlayer" hover-class="button-pressed" aria-label="回到播放器"><image wx:if="{{!coverFailures[currentSong.id]}}" class="compact-disc" src="{{currentSong.cover}}" mode="aspectFill" data-id="{{currentSong.id}}" binderror="onCoverError" aria-hidden="true" /><view wx:else class="compact-disc cover-fallback" aria-hidden="true">♪</view><view class="compact-song-body"><view class="compact-title">{{currentSong.title}}</view><view class="compact-status">{{statusText}}</view></view></button><button class="compact-toggle" style="width: auto; display: flex;" bindtap="togglePlayback" hover-class="button-pressed" aria-label="{{isPlaying || isLoading ? '暂停播放' : '继续播放'}}"><view wx:if="{{isPlaying || isLoading}}" class="small-pause" aria-hidden="true"><view class="small-pause-bar"></view><view class="small-pause-bar"></view></view><view wx:else class="small-play" aria-hidden="true"></view></button><button class="compact-next" style="width: auto; display: flex;" bindtap="nextSong" hover-class="button-pressed" aria-label="下一首"><view class="skip-icon" aria-hidden="true"><view class="skip-triangle"></view></view></button></view>
+<view wx:if="{{!lyricsOpen && compact && status !== 'idle'}}" class="compact-player"><button class="compact-song" style="display: flex; flex: 1;" bindtap="scrollToPlayer" hover-class="button-pressed" aria-label="回到播放器"><image wx:if="{{!coverFailures[currentSong.id]}}" class="compact-disc" src="{{currentSong.cover}}" mode="aspectFill" data-id="{{currentSong.id}}" binderror="onCoverError" aria-hidden="true" /><view wx:else class="compact-disc cover-fallback" aria-hidden="true">♪</view><view class="compact-song-body"><view class="compact-title">{{nowTitle}}</view><view class="compact-status">{{statusText}}</view></view></button><button class="compact-toggle" style="width: auto; display: flex;" bindtap="togglePlayback" hover-class="button-pressed" aria-label="{{isPlaying || isLoading ? '暂停播放' : '继续播放'}}"><view wx:if="{{isPlaying || isLoading}}" class="small-pause" aria-hidden="true"><view class="small-pause-bar"></view><view class="small-pause-bar"></view></view><view wx:else class="small-play" aria-hidden="true"></view></button><button class="compact-next" style="width: auto; display: flex;" bindtap="nextSong" hover-class="button-pressed" aria-label="下一首"><view class="skip-icon" aria-hidden="true"><view class="skip-triangle"></view></view></button></view>
+
+<page-container show="{{lyricsOpen || !!picker}}" position="bottom" duration="{{180}}" overlay="{{true}}" z-index="{{100}}" custom-style="height: 100%; background: {{picker ? '#fefcf6' : '#192d41'}};" bindleave="closeOverlay">
+  <view wx:if="{{lyricsOpen}}" class="lyrics-overlay {{bilingual && language === 'both' ? 'lyrics-dual' : ''}}">
+    <view class="expanded-heading">
+      <image class="expanded-cover" src="{{currentSong.cover}}" mode="aspectFill" aria-hidden="true" />
+      <view class="expanded-info"><view class="expanded-title serif">{{nowTitle}}</view><text class="expanded-artist">{{currentSong.artist}}</text></view>
+      <button class="close-lyrics" style="width: auto;" bindtap="closeLyrics" aria-label="收起歌词，返回播放器">收起 <text class="collapse-mark" aria-hidden="true"></text></button>
+    </view>
+    <view class="lyrics-heading"><text class="expanded-label">歌词</text>
+      <view wx:if="{{bilingual}}" class="language-tabs">
+        <button wx:for="{{languages}}" wx:key="id" class="language-tab {{language === item.id ? 'language-active' : ''}}" style="width: auto;" bindtap="changeLanguage" data-language="{{item.id}}" aria-label="{{item.title}}{{language === item.id ? '，已选择' : ''}}">{{item.title}}</button>
+      </view>
+    </view>
+    <scroll-view wx:if="{{lyricRows.length}}" class="lyrics-scroll" scroll-y="{{true}}" scroll-into-view="{{lyricAnchor}}" scroll-with-animation="{{true}}" bindtouchmove="browseLyrics">
+      <view class="lyric-book">
+        <button wx:if="{{hasEarlierLines}}" class="lyric-page" data-direction="-1" bindtap="pageLyrics">更早的歌词</button>
+        <view wx:for="{{lyricRows}}" wx:key="index" id="line-{{item.index}}" class="lyric-line {{lyricIndex === item.index ? 'lyric-active' : ''}}" bindtap="seekLyric" data-start="{{item.start}}">
+          <text wx:if="{{item.en && (!bilingual || language !== 'zh')}}" class="lyric-en">{{item.en}}</text>
+          <text wx:if="{{item.zh && (!bilingual || language !== 'en')}}" class="lyric-zh">{{item.zh}}</text>
+        </view>
+        <button wx:if="{{hasLaterLines}}" class="lyric-page" data-direction="1" bindtap="pageLyrics">后面的歌词</button>
+      </view>
+    </scroll-view>
+    <view wx:else class="expanded-empty">{{lyricMessage}} <button wx:if="{{lyricFailed}}" class="lyric-page" bindtap="retryLyrics">重试</button></view>
+    <view class="expanded-notes">
+      <text wx:if="{{lyricPartial}}">部分段落有同步歌词</text>
+      <button wx:if="{{browsingLyrics}}" class="follow-lyrics" style="width: auto;" bindtap="followLyrics">回到当前句</button>
+    </view>
+    <view class="expanded-controls">
+      <slider class="music-slider" min="0" max="{{duration || 1}}" step="1" value="{{currentTime}}" bindchanging="previewSeek" bindchange="seekSong" activeColor="#f4d758" backgroundColor="#526477" block-color="#f4d758" block-size="14" aria-label="歌词播放进度" />
+      <view class="time-row"><text>{{currentTimeText}}</text><text>{{durationText}}</text></view>
+      <view class="expanded-transport">
+        <button class="lyric-skip" style="width: 46px; display: flex;" bindtap="previousSong" aria-label="上一首"><view class="skip-icon skip-back"><view class="skip-triangle"></view></view></button>
+        <button class="lyric-toggle" style="width: 46px; display: flex;" bindtap="togglePlayback" aria-label="{{isPlaying || isLoading ? '暂停' : '播放'}}"><view wx:if="{{isPlaying || isLoading}}" class="small-pause"><view class="small-pause-bar"></view><view class="small-pause-bar"></view></view><view wx:else class="small-play"></view></button>
+        <button class="lyric-skip" style="width: 46px; display: flex;" bindtap="nextSong" aria-label="下一首"><view class="skip-icon"><view class="skip-triangle"></view></view></button>
+      </view>
+    </view>
+  </view>
+  <view wx:elif="{{picker}}" class="picker-sheet">
+    <view class="picker-header"><text class="picker-heading serif">{{picker === 'search' ? '搜索儿歌' : '我的最爱'}}</text>
+      <view class="picker-dismiss" aria-role="button" aria-label="关闭，返回播放器" bindtap="closePicker" hover-class="button-pressed">关闭 <text aria-hidden="true">×</text></view>
+    </view>
+    <view wx:if="{{picker === 'search'}}" class="song-search picker-field">
+      <text class="search-symbol" aria-hidden="true"></text><input class="search-input picker-input" value="{{pickerQuery}}" bindinput="searchLibrary" placeholder="搜索所有专辑的歌名或歌手" placeholder-class="search-placeholder" maxlength="80" confirm-type="search" aria-label="搜索所有专辑的歌名或歌手" />
+      <view wx:if="{{pickerQuery}}" class="picker-clear" aria-role="button" bindtap="clearLibrarySearch" aria-label="清空全曲库搜索">×</view>
+    </view>
+    <view wx:if="{{pickerCount}}" class="picker-summary">{{picker === 'search' ? (pickerQuery ? '搜索结果' : '全部歌曲') : '已收藏'}}<text>{{pickerCount}} 首</text></view>
+    <scroll-view wx:if="{{pickerRows.length}}" class="picker-results" scroll-y="{{true}}" scroll-into-view="{{pickerAnchor}}">
+      <view wx:for="{{pickerRows}}" wx:key="id" id="pick-{{item.id}}" class="picker-row {{item.current ? 'picker-current' : ''}}" bindtap="playFromPicker" data-id="{{item.id}}" data-kind="{{item.audio ? 'audio' : 'video'}}" hover-class="song-pressed">
+        <image wx:if="{{!coverFailures[item.id]}}" class="picker-cover" src="{{item.cover}}" mode="aspectFill" lazy-load="true" data-id="{{item.id}}" binderror="onCoverError" aria-hidden="true" /><view wx:else class="picker-cover cover-fallback" aria-hidden="true">♪</view>
+        <view class="picker-track">
+          <view class="picker-title">{{item.title}}</view>
+          <view class="picker-meta">{{item.artist}}<text wx:if="{{item.time}}"> · {{item.time}}</text></view>
+          <view class="picker-formats">
+            <view wx:if="{{item.audio}}" class="format-chip pick-audio" aria-role="button" aria-label="播放《{{item.title}}》的音频" catchtap="playFromPicker" data-kind="audio" data-id="{{item.id}}" hover-class="button-pressed">听音频</view>
+            <view wx:if="{{item.video}}" class="format-chip pick-video" aria-role="button" aria-label="播放《{{item.title}}》的视频" catchtap="playFromPicker" data-kind="video" data-id="{{item.id}}" hover-class="button-pressed">看视频</view>
+          </view>
+        </view>
+        <view class="picker-heart {{item.favorite ? 'is-favorite' : ''}}" aria-role="button" aria-label="{{item.favorite ? '取消收藏' : '收藏'}}《{{item.title}}》" data-id="{{item.id}}" catchtap="toggleFavorite" hover-class="button-pressed">{{item.favorite ? '♥' : '♡'}}</view>
+      </view>
+    </scroll-view>
+    <view wx:else class="picker-empty"><text class="empty-title serif">{{picker === 'favorites' ? '还没有收藏的歌' : '没有找到这首歌'}}</text><text>{{picker === 'favorites' ? '点一下歌曲旁的爱心，就能在这里找到它。' : '试试更短的歌名，或输入歌手名。'}}</text></view>
+    <view wx:if="{{pickerPages > 1}}" class="list-pages picker-pages">
+      <button style="width: auto;" data-delta="-1" bindtap="turnPickerPage" disabled="{{pickerPage <= 1}}">上一页</button>
+      <text>{{pickerPage}} / {{pickerPages}}</text>
+      <button style="width: auto;" data-delta="1" bindtap="turnPickerPage" disabled="{{pickerPage >= pickerPages}}">下一页</button>
+    </view>
+  </view>
+</page-container>

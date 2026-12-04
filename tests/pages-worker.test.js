@@ -4,6 +4,58 @@ const fs = require('node:fs');
 const path = require('node:path');
 const load = import('../web/pages-worker.mjs');
 
+test('nursery proxy sends only two public GETs without caller headers or query parameters', async t => {
+  const worker = (await load).createPagesWorker();
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, options });
+    const kind = url.endsWith('audio.json') ? 'audio' : 'video';
+    return Response.json({ schema_version: 1, media_type: kind, count: 1, items: [{ id: kind }] }, {
+      headers: { 'Set-Cookie': 'upstream=private', 'X-Private': 'upstream' }
+    });
+  });
+  for (const kind of ['audio', 'video']) {
+    const endpoint = 'https://pocket.example/api/nursery/songs-' + kind + '.json';
+    const response = await worker.fetch(new Request(endpoint + '?url=https://example.org/file&token=secret', {
+      headers: { Authorization: 'Bearer secret', Cookie: 'test=private', Range: 'bytes=1-8' }
+    }), {});
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).media_type, kind);
+    assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300');
+    assert.equal(response.headers.get('Set-Cookie'), null);
+    assert.equal(response.headers.get('X-Private'), null);
+    const call = calls.at(-1);
+    assert.equal(call.url, 'https://59.media.bornforthis.cn/songs-' + kind + '.json');
+    assert.deepEqual(call.options.headers, { Accept: 'application/json' });
+    assert.equal(call.options.redirect, 'manual');
+    const denied = await worker.fetch(new Request(endpoint, { method: 'POST' }), {});
+    assert.equal(denied.status, 405);
+    assert.equal(denied.headers.get('Allow'), 'GET');
+  }
+  const unknown = await worker.fetch(new Request('https://pocket.example/api/nursery/songs-extra.json'), {});
+  assert.equal(unknown.status, 404);
+  assert.equal(calls.length, 2);
+});
+
+test('nursery proxy rejects upstream failures and incorrect JSON without caching them', async t => {
+  const worker = (await load).createPagesWorker();
+  const replies = [
+    () => { throw new Error('offline'); },
+    () => new Response('maintenance', { status: 503 }),
+    () => Response.redirect('https://example.org/unlisted-feed'),
+    () => new Response('<html>'),
+    () => Response.json({ schema_version: 1, media_type: 'video', count: 0, items: [] }),
+    () => Response.json({ schema_version: 1, media_type: 'audio', count: 1, items: [] })
+  ];
+  t.mock.method(globalThis, 'fetch', async () => replies.shift()());
+  while (replies.length) {
+    const res = await worker.fetch(new Request('https://pocket.example/api/nursery/songs-audio.json'), {});
+    assert.equal(res.status, 502);
+    assert.equal(res.headers.get('Cache-Control'), 'no-store');
+    assert.deepEqual(await res.json(), { error: 'nursery_feed_unavailable' });
+  }
+});
+
 test('retired blog APIs reject all methods before reaching storage or static assets', async () => {
   const { createPagesWorker } = await load;
   const worker = createPagesWorker();
@@ -97,4 +149,119 @@ test('FirstSight photo access fails closed when its build allowlist is absent', 
   assert.equal(calls, 0);
   assert.equal((await worker.fetch(new Request('https://pocket.example/projects/firstsight/main.js'), env)).status, 200);
   assert.equal(calls, 1);
+});
+
+test('nursery media only forwards the exact identity-free URL for a registered direct file', async t => {
+  const worker = (await load).createPagesWorker();
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, options });
+    return new Response(options.method === 'HEAD' ? null : 'abcd', {
+      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': '4', 'Set-Cookie': 'server=1' }
+    });
+  });
+  for (const [id, name, url, type] of [
+    ['0lS9btv3GVk', 'audio.webm', 'https://4.media.bornforthis.cn/a/0lS9btv3GVk-webm/file.webm', 'audio/webm'],
+    ['Po32PQoPcMI', 'video.mp4', 'https://1.media.bornforthis.cn/v/Po32PQoPcMI/file.mp4', 'video/mp4'],
+    ['PIWYVP6hBEM', 'audio.m4a', 'https://5.media.bornforthis.cn/a/PIWYVP6hBEM-m4a/file.m4a', 'audio/mp4']
+  ]) {
+    const endpoint = 'https://pocket.example/api/nursery/media/' + id + '/' + name + '?url=https://other.example';
+    for (const method of ['GET', 'HEAD']) {
+      const res = await worker.fetch(new Request(endpoint, { method, headers: { Cookie: 'one', Authorization: 'Bearer two' } }), {});
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get('Content-Type'), type);
+      assert.equal(res.headers.get('Content-Length'), '4');
+      assert.equal(res.headers.get('Set-Cookie'), null);
+      assert.equal(await res.text(), method === 'GET' ? 'abcd' : '');
+      const call = calls.at(-1);
+      assert.equal(call.url, url);
+      assert.equal(call.options.redirect, 'manual');
+      assert.deepEqual(call.options.headers, { 'Accept-Encoding': 'identity' });
+    }
+  }
+  for (const bad of ['cFwWLLbHC1g/video.mp4', '0lS9btv3GVk/audio.m4a', 'unknown/audio.webm', '0ls9btv3gvk/audio.webm']) {
+    assert.equal((await worker.fetch(new Request('https://pocket.example/api/nursery/media/' + bad), {})).status, 404);
+  }
+  const badMethod = await worker.fetch(new Request('https://pocket.example/api/nursery/media/0lS9btv3GVk/audio.webm', { method: 'POST' }), {});
+  assert.equal(badMethod.status, 405);
+  assert.equal(calls.length, 6);
+});
+
+test('nursery media synthesizes bounded, open-ended and suffix ranges and cancels an ignored Range', async t => {
+  const worker = (await load).createPagesWorker();
+  let bytesRead = 0, aborted = false;
+  const request = (range, method = 'GET') => worker.fetch(new Request('https://pocket.example/api/nursery/media/0lS9btv3GVk/audio.webm', { method, headers: { Range: range } }), {});
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    bytesRead = 0;
+    aborted = false;
+    const body = new ReadableStream({
+      pull(ctrl) {
+        if (bytesRead === 18) { ctrl.close(); return; }
+        ctrl.enqueue(Uint8Array.from([bytesRead++, bytesRead++, bytesRead++]));
+      },
+      cancel() { aborted = true; }
+    }, { highWaterMark: 0 });
+    return new Response(options.method === 'HEAD' ? null : body, { headers: { 'Content-Length': '18', 'Content-Type': 'audio/webm' } });
+  });
+  for (const [spec, start, end] of [['bytes=4-6', 4, 6], ['bytes=12-', 12, 17], ['bytes=-3', 15, 17], ['bytes=-25', 0, 17], ['bytes=15-999', 15, 17]]) {
+    const r = await request(spec);
+    assert.equal(r.status, 206, spec);
+    assert.equal(r.headers.get('Content-Range'), 'bytes ' + start + '-' + end + '/18');
+    assert.equal(r.headers.get('Content-Length'), String(end - start + 1));
+    assert.deepEqual([...new Uint8Array(await r.arrayBuffer())], Array.from({ length: end - start + 1 }, (_, i) => i + start));
+    if (end < 17) { assert.ok(aborted); assert.ok(bytesRead < 18); }
+  }
+  const head = await request('bytes=2-5', 'HEAD');
+  assert.equal(head.status, 206);
+  assert.equal(head.headers.get('Content-Length'), '4');
+  assert.equal(await head.text(), '');
+  for (const spec of ['bytes=18-', 'bytes=9-2', 'bytes=-0', 'bytes=1-2,5-6', 'bytes=-', 'garbage']) {
+    const r = await request(spec);
+    assert.equal(r.status, 416, spec);
+    assert.equal(r.headers.get('Content-Range'), 'bytes */18');
+  }
+});
+
+test('nursery media checks native 206 boundaries, rejects incorrect upstream data and propagates disconnects', async t => {
+  const worker = (await load).createPagesWorker();
+  const headers = { 'Content-Type': 'video/mp4', 'Content-Range': 'bytes 2-4/9', 'Content-Length': '3' };
+  const answers = [
+    () => new Response(Uint8Array.from([2, 3, 4]), { status: 206, headers }),
+    () => new Response('bad', { status: 206, headers: { ...headers, 'Content-Range': 'bytes 3-5/9' } }),
+    () => Response.redirect('https://elsewhere.example'),
+    () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } }),
+    () => new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */9' } })
+  ];
+  let cancelled = false;
+  t.mock.method(globalThis, 'fetch', async () => answers.length ? answers.shift()() : new Response(new ReadableStream({
+    pull(c) { c.enqueue(new Uint8Array(2)); }, cancel() { cancelled = true; }
+  }), { headers: { 'Content-Type': 'video/mp4', 'Content-Length': '90' } }));
+  const get = spec => worker.fetch(new Request('https://pocket.example/api/nursery/media/Po32PQoPcMI/video.mp4', { headers: { Range: spec } }), {});
+  const pass = await get('bytes=2-4');
+  assert.equal(pass.status, 206);
+  assert.deepEqual([...new Uint8Array(await pass.arrayBuffer())], [2, 3, 4]);
+  for (let i = 0; i < 3; i++) assert.equal((await get('bytes=2-4')).status, 502);
+  assert.equal((await get('bytes=10-')).status, 416);
+  const disconnect = await get('bytes=0-50');
+  await disconnect.body.cancel();
+  assert.ok(cancelled);
+});
+
+test('HEAD recovers the length when the public host only includes it on GET', async t => {
+  const worker = (await load).createPagesWorker();
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    calls.push(options);
+    const mediaHeaders = { 'Content-Type': 'video/mp4' };
+    return options.method === 'HEAD' ? new Response(null, { headers: mediaHeaders })
+      : new Response(Uint8Array.of(0), { status: 206, headers: { ...mediaHeaders, 'Content-Range': 'bytes 0-0/100', 'Content-Length': '1' } });
+  });
+  const url = 'https://pocket.example/api/nursery/media/Po32PQoPcMI/video.mp4';
+  for (const [range, status, length] of [[null, 200, '100'], ['bytes=-4', 206, '4'], ['bytes=200-', 416, null]]) {
+    const res = await worker.fetch(new Request(url, { method: 'HEAD', headers: range ? { Range: range } : {} }), {});
+    assert.equal(res.status, status);
+    assert.equal(await res.text(), '');
+    assert.equal(res.headers.get('Content-Length'), length);
+    assert.equal(calls.at(-1).headers.Range, 'bytes=0-0');
+  }
 });

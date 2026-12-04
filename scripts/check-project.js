@@ -82,6 +82,7 @@ try {
   check(registry.categories.find(function (item) { return item.id === 'learn'; }).status === 'active' && registry.projects.some(function (item) { return item.id === 'lingotiles' && item.category === 'learn' && item.status === 'active'; }) && ['index.html', 'main.js', 'main.css', 'vocabulary/manifest.json', 'images/words/index/manifest.json'].every(function (file) { return fs.existsSync(path.join(outputRoot, 'projects/lingotiles', file)); }), '悦学栏目、词了个词及按需词库与现有插图索引均已构建');
   const covers = require('./check-nursery-covers').verifyNurseryCovers();
   check(covers.count === 47, '47 首独立儿歌封面、256px 压缩、来源提示词及网页字节一致');
+  check(require('./check-nursery-covers').verifySssCovers() > 0, '三张专辑与 SSS 曲目封面映射、384px 清晰度、生成记录及网页文件一致');
   const nativeCatalog = require(path.join(appRoot, 'data/catalog.js'));
   check(nativeCatalog.features.map(function (feature) { return feature.id; }).sort().join(',') === 'content-hub,firstsight,learn,lingotiles,nursery-music,parenting-guide,ready-go-duel,relax,wedding-inspiration' && nativeCatalog.getFeatureRoute('lingotiles') === '/pages/lingotiles/index' && nativeCatalog.getFeatureRoute('nursery-music') === '/nursery/pages/music-box/index' && nativeCatalog.getFeatureUrl('nursery-music') === '' && config.pages.includes('pages/parenting/index'), '原生固定入口、育儿音乐及历史分享入口登记完整');
   check(nativeCatalog.getFeatureRoute('parenting-guide') === '/parenting/pages/list/index' && nativeCatalog.getFeatureUrl('parenting-guide') === '' && ['parenting', 'parenting-extra'].every(name => packages.some(pack => pack.root === name)), '育儿文字专栏入口与离线阅读分包已登记');

@@ -52,8 +52,33 @@ function verifyNurseryCovers({ web = true } = {}) {
   return { count: ids.size, totalBytes, width: 256, height: 256 };
 }
 
+function verifySssCovers({ web = true } = {}) {
+  const library = require('../miniprogram/lib/nursery-library');
+  const { getAlbumCover } = require('../miniprogram/data/nursery-covers');
+  const manifest = require('../design/nursery-covers/sss-manifest.json');
+  const base = '/nursery/assets/sss-covers/';
+  const files = new Set();
+  if (manifest.generator !== 'built-in image_gen') throw new Error('Missing SSS image provenance');
+  for (const cover of manifest.covers) {
+    const local = base + cover.name + '.jpg';
+    const bytes = fs.readFileSync(path.join(root, 'miniprogram', local));
+    const { width, height } = jpegDimensions(bytes);
+    if (!cover.prompt || files.has(local) || width !== 384 || height !== 384 || bytes.length !== cover.bytes ||
+      crypto.createHash('sha256').update(bytes).digest('hex') !== cover.sha256) throw new Error('Invalid SSS cover: ' + local);
+    if (web && !bytes.equals(fs.readFileSync(path.join(root, 'dist/web/assets/sss-covers', cover.name + '.jpg')))) throw new Error('Web cover differs: ' + local);
+    files.add(local);
+  }
+  const albumArt = library.ALBUMS.map(album => getAlbumCover(album.id).cover);
+  if (new Set(albumArt).size !== library.ALBUMS.length || albumArt.some(file => !files.has(file))) throw new Error('Album cover mapping is incomplete');
+  const classic = new Set(SONGS.map(song => song.cover));
+  for (const song of library.listSongs('sss-audio').concat(library.listSongs('sss-video'))) {
+    if (!files.has(song.cover) && !classic.has(song.cover)) throw new Error('Missing artwork for ' + song.id);
+  }
+  return files.size;
+}
+
 if (require.main === module) {
   try { console.log(JSON.stringify(verifyNurseryCovers(), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { jpegDimensions, verifyNurseryCovers };
+module.exports = { jpegDimensions, verifyNurseryCovers, verifySssCovers };

@@ -2,12 +2,43 @@
 // Native miniapp accounts use their own private GitHub repositories.
 import { proxyAccount } from './account-proxy.mjs';
 import { pronounceWord } from './lingotiles-audio.mjs';
+import { nurseryMedia } from './nursery-media.mjs';
+
+const nurseryFeeds = new Map([
+  ['/api/nursery/songs-audio.json', 'audio'],
+  ['/api/nursery/songs-video.json', 'video']
+]);
+
+async function nurseryFeed(method, kind) {
+  if (method !== 'GET') {
+    return Response.json({ error: 'method_not_allowed' }, { status: 405, headers: { Allow: 'GET', 'Cache-Control': 'no-store' } });
+  }
+  try {
+    const upstream = await fetch('https://59.media.bornforthis.cn/songs-' + kind + '.json', {
+      headers: { Accept: 'application/json' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(10000),
+      cf: { cacheEverything: true, cacheTtlByStatus: { '200': 300, '300-599': 0 } }
+    });
+    if (upstream.status !== 200) throw new Error('upstream_status');
+    const data = await upstream.json();
+    if (data?.schema_version !== 1 || data.media_type !== kind || !Array.isArray(data.items) || data.count !== data.items.length) {
+      throw new Error('invalid_feed');
+    }
+    return Response.json(data, { headers: { 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff' } });
+  } catch {
+    return Response.json({ error: 'nursery_feed_unavailable' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+  }
+}
+
 export function createPagesWorker({ activeProjectIds = [], firstsightAssetPaths = [], version = 'unknown' } = {}) {
 const active = new Set(activeProjectIds);
 const firstsightAssets = new Set(firstsightAssetPaths);
 return {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path.startsWith('/api/nursery/media/')) return nurseryMedia(request, path);
+    if (nurseryFeeds.has(path)) return nurseryFeed(request.method, nurseryFeeds.get(path));
     if (path === '/api/account' || path.startsWith('/api/account/')) return proxyAccount(request, env);
     if (path === '/api/lingotiles/pronounce' && active.has('lingotiles')) return pronounceWord(request);
     if (path === '/api/health' && request.method === 'GET') {

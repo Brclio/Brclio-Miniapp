@@ -1,0 +1,386 @@
+{
+  "generator": "built-in image_gen",
+  "dimensions": [
+    384,
+    384
+  ],
+  "format": "progressive JPEG",
+  "quality": 78,
+  "covers": [
+    {
+      "name": "apple",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A smiling red apple balancing two smaller apples on its head with a tiny green leaf, sky blue background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-749efa6a-a512-4134-961a-a20897d91058.png",
+      "originalSha256": "4a30661a000d869c2416365f0adeab44660abae483584b73f0bdb1fefd62c87b",
+      "path": "miniprogram/nursery/assets/sss-covers/apple.jpg",
+      "bytes": 27074,
+      "sha256": "170c25511fb14a49d559076ffec272bbd024dc4b7bce4f19d6b38151a5cdfc74"
+    },
+    {
+      "name": "plane",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A bright red toy propeller airplane soaring up across a clear warm blue sky, one small cream cloud . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-355eb08f-8318-4290-81eb-0765359339db.png",
+      "originalSha256": "49a4ec417fa1d136d897d6d864e49668caabc50ecb27d3a87f2859a972915c9b",
+      "path": "miniprogram/nursery/assets/sss-covers/plane.jpg",
+      "bytes": 27142,
+      "sha256": "6c0cea40d80d067b755b3d9d87cfe38a30dbfe83c0670dbcb7fa9badd4b50c29"
+    },
+    {
+      "name": "bicycle",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A coral and sunflower-yellow child's bicycle in side view on a mint background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-baf2d68e-0a0c-458f-9e60-2dd0b5ac2d83.png",
+      "originalSha256": "5c1eb380113adbe0edd5d7d36bd0276a3b899d3cc512d2545b50e04fc10ae8c5",
+      "path": "miniprogram/nursery/assets/sss-covers/bicycle.jpg",
+      "bytes": 24717,
+      "sha256": "d06ee8e33f2f3f403d7d9d4711e1c41d215c04bcc7c5d8c2ee9f945c6ba0e432"
+    },
+    {
+      "name": "dinosaur",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A little emerald green dinosaur with a curving neck and orange back plates in a lemon yellow prehistoric meadow . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-48cd0520-5674-40f9-a067-f595d42dd1fb.png",
+      "originalSha256": "c9830b19237badfc22bccae5ed55df7d2d128be86462d5c1e839ddcb20689310",
+      "path": "miniprogram/nursery/assets/sss-covers/dinosaur.jpg",
+      "bytes": 28908,
+      "sha256": "d5dfacffd870689587e6934a9a668e4249464cfdcfe0208512814c11f9819ce2"
+    },
+    {
+      "name": "tree",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A small snow-dusted evergreen Christmas tree with round candy red ornaments and a golden star, jade evening sky . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-c012ab31-defd-4596-9ce4-761e721a0843.png",
+      "originalSha256": "fff2e5f3ff9d11b9974c186b78960c18e84f1dae3a05c8ffbdc00e561626ea9c",
+      "path": "miniprogram/nursery/assets/sss-covers/tree.jpg",
+      "bytes": 29872,
+      "sha256": "329725a07f8223ef8caf968e1f1c98aa707a93a4c55d0ef25cd19c7458f554b3"
+    },
+    {
+      "name": "autumn",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A cheerful round pumpkin with a carved smiling face in a dark violet garden, with a few gold stars . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-96dd8239-a925-4fe3-a585-977136725517.png",
+      "originalSha256": "5a6ca18cd13f859d6d948186a66386592bb999f4e554af2e045cac7bd47043ca",
+      "path": "miniprogram/nursery/assets/sss-covers/autumn.jpg",
+      "bytes": 30287,
+      "sha256": "9807689ba0f21d5fd4ca0afd8b328b97b076ca9ecdd3616b2748570688f451d9"
+    },
+    {
+      "name": "numbers",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A wooden children's abacus with rows of large red blue and yellow counting beads on a coral background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-7f9f37d1-63e9-4b50-bf36-1774ded581ab.png",
+      "originalSha256": "a762ad54279599b85e848494835db5a3ef159f78c298129d49ac5ab6432c3099",
+      "path": "miniprogram/nursery/assets/sss-covers/numbers.jpg",
+      "bytes": 24337,
+      "sha256": "dd3bbb4a5c3277926911ab63628caf1ae8abfa54e0abe1980a5dd8ef496844d1"
+    },
+    {
+      "name": "alphabet",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: Three chunky, colorful toy alphabet blocks with clearly drawn letters A, B and C on the faces, creamy teal background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words other than the three block letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-6ea0490e-b69d-4246-ab0f-b2a93a5b129a.png",
+      "originalSha256": "ce7fcbf6873a6e4213d87da522e50a033ff0adb809392be12b7fb9c95ed7d05a",
+      "path": "miniprogram/nursery/assets/sss-covers/alphabet.jpg",
+      "bytes": 29387,
+      "sha256": "07d212a6235c2b71d0f5a25fd674628af768e6e4a1994bdf96131cbc108bd3c0"
+    },
+    {
+      "name": "rainbow",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A large four-colour rainbow arch over a rolling cobalt hill, pink sky, a tiny golden sun . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-7fce8e2b-f601-4b05-aa84-ddf184e08165.png",
+      "originalSha256": "9b237b4bd127637e955adc08285d9f971e0b974f27118d447a0d21f92a674e90",
+      "path": "miniprogram/nursery/assets/sss-covers/rainbow.jpg",
+      "bytes": 22915,
+      "sha256": "515b18a487f155243e0d1c61a7fb074fe6c8cb8979858e26dc9d5cde4fe1aeb8"
+    },
+    {
+      "name": "music",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A small child in blue overalls happily shaking a bright red tambourine in time to a song, warm golden yellow background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-f2b4e224-828b-400f-86e2-8920f74e99ed.png",
+      "originalSha256": "59710d9950bda9b43f2664b68fef16cd00502ce5b6e414c208fcf55610337b4f",
+      "path": "miniprogram/nursery/assets/sss-covers/music.jpg",
+      "bytes": 28439,
+      "sha256": "b22aa869767762bb810c2cef55e3a0b8368871b3f8cb1a2f524e1dd2fef5beda"
+    },
+    {
+      "name": "space",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A little red toy rocket with a porthole flying past a gold ringed planet and a few white stars in a navy night sky . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-50da8e42-61a4-4ea4-875f-1392e74c84a4.png",
+      "originalSha256": "fd3532a9c01468e62db6481379f10ba3d5f8b6c398d3f87b2bd4d3fc819f9b90",
+      "path": "miniprogram/nursery/assets/sss-covers/space.jpg",
+      "bytes": 26014,
+      "sha256": "d35dc0bc8961bc7d63d668011a0c137cbae5a7c998b4dda6bd2dfb84238305f2"
+    },
+    {
+      "name": "sailboat",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A bright paper sailboat with a tomato-red sail gently bobbing on deep turquoise ocean waves . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-7bebb0dd-7ce3-4cb2-85c0-e89c941194b2.png",
+      "originalSha256": "bdaf0b553825b7db379f4255293f15aa8980265cadb08253777bb89ea4f1bebf",
+      "path": "miniprogram/nursery/assets/sss-covers/sailboat.jpg",
+      "bytes": 28007,
+      "sha256": "8c2f82e6eca88a8045608fc95c37dfb04a61feca64720f74606e814b4120a87e"
+    },
+    {
+      "name": "cookie",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A single big round chocolate-chip cookie with a few crumbs resting on a blue saucer, peach paper background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-f42c3ca6-e9e4-4bf5-895f-9be671b9127c.png",
+      "originalSha256": "82b1771dac9781b0cb04f2c3bd0d1fa8f7adf741f38b75b8da9714ec057e56aa",
+      "path": "miniprogram/nursery/assets/sss-covers/cookie.jpg",
+      "bytes": 30975,
+      "sha256": "8195dca3b4721dfbed7f6d8c0bfb549081e0fcce3925d44d2a8e81af7c33ac92"
+    },
+    {
+      "name": "birthday",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A small birthday cake on a sunny yellow cake stand with a few brightly burning candles, bright coral paper background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-be80bf8f-fc38-4ce4-952f-df4558b4f3ce.png",
+      "originalSha256": "319bece7914ff934f247363beb84ff324c59fd1274f646de96ce8932c8cd2332",
+      "path": "miniprogram/nursery/assets/sss-covers/birthday.jpg",
+      "bytes": 21623,
+      "sha256": "b45a40b2a17efc769a30ca4a39519c1794ff111c3978de539e0165769dbac592"
+    },
+    {
+      "name": "friends",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: Two small original preschool friends waving hello across a little gap under a mint sky, large smiling faces, contrasting yellow and scarlet outfits. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-2e75f7d6-dbda-4c26-8f31-4655af3f00c1.png",
+      "originalSha256": "ea43608bf04aab2e10db0770fada42f82b4e9d0a5960287d37cb5e30074d0ed2",
+      "path": "miniprogram/nursery/assets/sss-covers/friends.jpg",
+      "bytes": 31403,
+      "sha256": "4b13ae4ce440fb51dc26cbc70422d5ffe5442830cfa09d24490fdb5e1280570b"
+    },
+    {
+      "name": "meal",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A charming blue lunch plate with a simple serving of colorful vegetables and pasta beside a red-handled fork, pale marigold background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-87349032-a793-475a-8dcf-d5c82a62fdbd.png",
+      "originalSha256": "7ba841a4e8e12449efb68b4df9ae7b6344937865b55170a888da156e6ee84b02",
+      "path": "miniprogram/nursery/assets/sss-covers/meal.jpg",
+      "bytes": 31155,
+      "sha256": "15b0b7b8d78117a48b6fedc9ae145bef7689865738d8eeeac8aad3bdeccf71ff"
+    },
+    {
+      "name": "banana",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A bright yellow bunch of three bananas on a lavender paper background, a tiny peeled one beside the bunch. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-6a394498-0813-469b-8259-72fb3770e8c2.png",
+      "originalSha256": "213bfe064dec8a620d15e0cfd2b5006e1804a164fcd836e01213171224a409de",
+      "path": "miniprogram/nursery/assets/sss-covers/banana.jpg",
+      "bytes": 22323,
+      "sha256": "997abd9625f46d891a59ce3729002783e97ceec66120c4173d8606cc7c187d6e"
+    },
+    {
+      "name": "sport",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A red-and-cream children's play ball, a green baseball bat and tiny sneakers arranged on a round teal lawn, bright green field. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-00261110-8eec-474a-9b9b-0e42ad4dbd2a.png",
+      "originalSha256": "bcf1f38e6f41b091c0bcb0939f2dd52926898d4e6649ee5d7b2a3a9181ab335c",
+      "path": "miniprogram/nursery/assets/sss-covers/sport.jpg",
+      "bytes": 32223,
+      "sha256": "23b054618a4d634ddf015e6e8b18cfd17ce7995ca51781a048681666d9a2217a"
+    },
+    {
+      "name": "truck",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A small friendly red toy truck with blue wheels rounding a wide curve, butter-yellow background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-d4a071c3-ceef-448b-ba33-a8a7c8eb7342.png",
+      "originalSha256": "32a5a54c5e2989c45839afa527d371a8bc6a1c155f7c61a6dc71e9176c38c35a",
+      "path": "miniprogram/nursery/assets/sss-covers/truck.jpg",
+      "bytes": 28259,
+      "sha256": "aea81d41cce5f28def505100e9e69e40e40d9da30bab28968482dbfe48dd65bc"
+    },
+    {
+      "name": "forest",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A little walking trail winding under three broad green tree canopies, sunbeams, a small red mushroom beside a path, fern green background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-07bad447-fbb9-4c79-a0d4-d5d63387649d.png",
+      "originalSha256": "455b90ad3871e730b88273a56e78a76c6d7c5bb787581c26f31b3037fc52e2e4",
+      "path": "miniprogram/nursery/assets/sss-covers/forest.jpg",
+      "bytes": 36521,
+      "sha256": "6f717db6fe17993fae5a4d2028c7674b220838450f5ed662ea18faad3d4f83ef"
+    },
+    {
+      "name": "bear",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A honey brown teddy bear with one soft blue patch, sitting by a small pillow, powder blue background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-31308c96-d7cf-4849-b44a-81046b1b3f93.png",
+      "originalSha256": "2174fc173d9cb69e03a67329ff9ed075999ad0a934d9c626852e916a75f9cfa7",
+      "path": "miniprogram/nursery/assets/sss-covers/bear.jpg",
+      "bytes": 24880,
+      "sha256": "eaed4df90aa0820ce6f09ad5052ad5810f73bf7e0977036acc0d6ef84cc37fd6"
+    },
+    {
+      "name": "bubble",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: Two large iridescent blue soap bubbles and a simple bright red soap bubble wand, vivid turquoise background. Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-a4a0074c-a26a-4e8a-bf54-794f416aee90.png",
+      "originalSha256": "00a9824047ca103f83c6337f5574b47e176e0fc2f8fa4fe64d5339a2fc20f66e",
+      "path": "miniprogram/nursery/assets/sss-covers/bubble.jpg",
+      "bytes": 27801,
+      "sha256": "aab9e3a98181d90d9a828bf1e8d7870d60dc8a5205b24714a3956409d8f6ebc4"
+    },
+    {
+      "name": "fish",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A little bright tangerine fish with blue fins and a few tiny bubbles under a gentle ocean wave, clear turquoise background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-e6e14b08-90b5-4a3e-b5f5-c08999d931aa.png",
+      "originalSha256": "618e5750ef1ccd2804f525b747759f7434864a5b25f0e1fca8014220aa30246a",
+      "path": "miniprogram/nursery/assets/sss-covers/fish.jpg",
+      "bytes": 24529,
+      "sha256": "7237aef010ea54e79ea189d8f66a0dafcfecbd93633a5d93d6e27f9d14534518"
+    },
+    {
+      "name": "monkey",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A playful little cinnamon-brown monkey with a long curled tail and rosy cheeks, swinging from one branch, mint background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-b0c6154d-d1cf-4a00-8699-de7b86677395.png",
+      "originalSha256": "e3cfc691c07e039fd8c33a73169d30cbf1fcb2e768a2ff068379cfeb80ad9146",
+      "path": "miniprogram/nursery/assets/sss-covers/monkey.jpg",
+      "bytes": 26578,
+      "sha256": "d329c0809282af97822a8af752cf8b75723f709bda14a5eddc1cdb20164f418d"
+    },
+    {
+      "name": "spider",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A sweet small round purple spider hanging from its silk thread beside a dew-drop web, lime-green paper background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-b2058b93-abf2-454d-9ddc-60c3c7cad1a1.png",
+      "originalSha256": "29919fac200d4021a49bc2f54bc97dcda68fd53e6a7c9b6f7970a85d1c7b3f94",
+      "path": "miniprogram/nursery/assets/sss-covers/spider.jpg",
+      "bytes": 24881,
+      "sha256": "6182eaeb0c51b6a50e8cb65ed3a358fbc07dceb7e6a2b3dca50e7a2d25e028cf"
+    },
+    {
+      "name": "icecream",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A single large paper waffle cone holding a strawberry scoop and a lime scoop, bright blue backdrop . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-fb121406-109a-43ae-b76d-8f9bdca1a1f7.png",
+      "originalSha256": "4a7a9f679ebfa01cecdcc2319f5215078fb1daf7a030291aaf172e65e162611a",
+      "path": "miniprogram/nursery/assets/sss-covers/icecream.jpg",
+      "bytes": 22572,
+      "sha256": "b2416173a4f560635cf33a4859e9639c71de219406a5af1da69e6b3b9cfe676c"
+    },
+    {
+      "name": "snow",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A small round snowman with a red scarf catching two snowflakes under a frosty blue sky . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-06e59507-ef9e-45aa-9fcd-257ce4e654a8.png",
+      "originalSha256": "7bfb0279542060d316441727109004109f72d47b495ecc57b341ef8e4005d107",
+      "path": "miniprogram/nursery/assets/sss-covers/snow.jpg",
+      "bytes": 29270,
+      "sha256": "566d783ec8e087f76f47798319ebb5de011be8efe32995b370e0c8ccca75571f"
+    },
+    {
+      "name": "brush",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A little pale blue cup holding a coral children's toothbrush with a tiny curl of white toothpaste, pale aqua backdrop . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-7da928d4-c641-4943-ba11-6aa1d5e2c6d4.png",
+      "originalSha256": "c967139a8f732427b83352710d358294ce151e73853819ab27b81917ddf0aed9",
+      "path": "miniprogram/nursery/assets/sss-covers/brush.jpg",
+      "bytes": 17070,
+      "sha256": "8fadf59a76208cf12e24ae5d4a552160f7c3d3009a2ae761d64728645cda2e07"
+    },
+    {
+      "name": "camera",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A yellow toy camera with a large blue lens and red shutter, two golden sparkles on a sea-green background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-cbd20a1a-872c-4cb8-8097-97ecf13a63df.png",
+      "originalSha256": "581bf91108a293bfb1a4543664e7cc1e37a56549254f70c3ddfcdbaae604cf67",
+      "path": "miniprogram/nursery/assets/sss-covers/camera.jpg",
+      "bytes": 25697,
+      "sha256": "aa7e6a96fa2a45e94c7755784e0b436055c1de47164285c88655d59025c05a21"
+    },
+    {
+      "name": "mystery",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A purple gift box with a large golden ribbon just coming undone, a warm star peeking out, turquoise background . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-ca75f347-b8fc-4b3f-8bd1-de009c24078f.png",
+      "originalSha256": "6d65511a80b55475b5f94a2e9d88c6315cc3aa8ce3055818074d2875181d6bc6",
+      "path": "miniprogram/nursery/assets/sss-covers/mystery.jpg",
+      "bytes": 27565,
+      "sha256": "7825c71904dc76b5c794c542daeebff0ee0068c5b82f3c33a3cbc629c503f546"
+    },
+    {
+      "name": "bee",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A striped golden bumblebee buzzing in a gentle loop beside a small honeycomb, sage meadow . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-d2cae6aa-cd06-4694-8bc9-2f8e7b580199.png",
+      "originalSha256": "deea41f2d36a53a50d8aca587b141f5b0749a36f318c12b03ef8a99841fedfd2",
+      "path": "miniprogram/nursery/assets/sss-covers/bee.jpg",
+      "bytes": 31128,
+      "sha256": "1b9ce7af4def28b0915079b5f1f305d78006bf5caa75e312ad46f934f773e090"
+    },
+    {
+      "name": "egg",
+      "prompt": "Use case: illustration-story. Asset type: one square nursery record sleeve for a children's music player. Draw this scene: A cheerful cream-colored Humpty Dumpty egg with small red shoes sitting safely atop a low brick garden wall in a blue sky . Hand-painted gouache and wax crayon on textured warm paper, playful mid-century children's book illustration, tactile uneven edges, bold simple silhouette, full-bleed field of color. One clearly framed subject with breathing room, readable at 128 pixels. Original illustration. No words, letters, logos, signature, watermark, frame, collage or grid.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f34-0c9f-7b60-a785-2c84b6bcdb09/exec-84f86166-67d8-49ad-992b-054a98d1c081.png",
+      "originalSha256": "4054b6a11f94b5843731749874efb9efcf3a22ea41580f603dbc60107b455b03",
+      "path": "miniprogram/nursery/assets/sss-covers/egg.jpg",
+      "bytes": 36988,
+      "sha256": "5751b4c6ae2285dc093b15ef723bb5240e7cffe0b40c3acc776469f242695d62"
+    },
+    {
+      "name": "storybook",
+      "category": "经典儿歌与童谣",
+      "prompt": "Create one square full-bleed album cover illustration for a twelve-album children's sing-along collection. Fully original mid-century cut-paper collage, tangible torn edges and matte gouache print textures, bold surprising silhouettes with simple geometry, subtle paper shadows. One clear focal point, vivid but restrained spot colours, generous negative space, immediately readable at thumbnail scale. No letters, text, title, logos, border, watermark, musicians' names or existing cartoon characters. Flat front view, art only. A big open ivory toy theater picture book, with a lively orange paper songbird rising out of the pages, dark petrol teal backdrop.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23e48-0dd6-7500-9e91-d90c746c6fc0/exec-a3183099-c593-4c6f-8521-44f643f5e89f.png",
+      "originalSha256": "03b44d9d93d576f6881f71aece28fffbd49e2c3ded3a7370d9639c8f0fba0941",
+      "path": "miniprogram/nursery/assets/sss-covers/storybook.jpg",
+      "bytes": 30016,
+      "sha256": "f18beeea8af2fdd548e62da8151af8f3b519a8d2194e4a27369b992663a2e88f"
+    },
+    {
+      "name": "habits",
+      "category": "生活与习惯",
+      "prompt": "Create one square full-bleed album cover illustration for a twelve-album children's sing-along collection. Fully original mid-century cut-paper collage, tangible torn edges and matte gouache print textures, bold surprising silhouettes with simple geometry, subtle paper shadows. One clear focal point, vivid but restrained spot colours, generous negative space, immediately readable at thumbnail scale. No letters, text, title, logos, border, watermark, musicians' names or existing cartoon characters. Flat front view, art only. A pair of small yellow rain boots beside a polka-dotted teal scarf hanging from a single simple wooden hook, pale mint-green backdrop.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23e48-0dd6-7500-9e91-d90c746c6fc0/exec-99c428f2-37e4-4c38-b8be-e7ed7040af7f.png",
+      "originalSha256": "18cbb1b8859842a010df2cea7ab1bfe4e1e11e1f721775abfae836a659e0d7c1",
+      "path": "miniprogram/nursery/assets/sss-covers/habits.jpg",
+      "bytes": 17974,
+      "sha256": "6f320313c88ddb1da62c81efb4aacf6dbf6c0b2ca5ad4ffee9bfc3a7f6dbdb75"
+    },
+    {
+      "name": "move",
+      "category": "律动与身体",
+      "prompt": "Create one square full-bleed album cover illustration for a twelve-album children's sing-along collection. Fully original mid-century cut-paper collage, tangible torn edges and matte gouache print textures, bold surprising silhouettes with simple geometry, subtle paper shadows. One clear focal point, vivid but restrained spot colours, generous negative space, immediately readable at thumbnail scale. No letters, text, title, logos, border, watermark, musicians' names or existing cartoon characters. Flat front view, art only. A pair of chunky red high-top sneakers frozen mid-hop with three blue movement strokes, lemon yellow background. No brand marks, no laces spelling words.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23e48-0dd6-7500-9e91-d90c746c6fc0/exec-6b45058b-d3dc-414b-920f-ccc93aeac7df.png",
+      "originalSha256": "96a2e4d124cfea53c805058eec8df88bb60e49e1f12cd10ff26d022802fb2262",
+      "path": "miniprogram/nursery/assets/sss-covers/move.jpg",
+      "bytes": 23033,
+      "sha256": "06c04a30243bee0c09595ca6c7bd47c56d10107346e9bf42df9c3ae37a54fb7c"
+    },
+    {
+      "name": "animals",
+      "category": "动物与自然",
+      "prompt": "Create one square full-bleed album cover illustration for a twelve-album children's sing-along collection. Fully original mid-century cut-paper collage, tangible torn edges and matte gouache print textures, bold surprising silhouettes with simple geometry, subtle paper shadows. One clear focal point, vivid but restrained spot colours, generous negative space, immediately readable at thumbnail scale. No letters, text, title, logos, border, watermark, musicians' names or existing cartoon characters. Flat front view, art only. A friendly russet fox with a huge curled tail listening to a tiny yellow bird on a blue-green leaf, sage-green paper backdrop.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23e48-0dd6-7500-9e91-d90c746c6fc0/exec-2a3a07dd-38bb-433f-9f6f-50ee82a545d1.png",
+      "originalSha256": "06654fcc40ff4cbea54c0f342e2420630b532f12c8b2fa4d541777322b4785cc",
+      "path": "miniprogram/nursery/assets/sss-covers/animals.jpg",
+      "bytes": 22888,
+      "sha256": "212e6420eebae65a8f2a8f4e68ea2c4a20984c24dacc6b17e54141c828238b3c"
+    },
+    {
+      "name": "band",
+      "category": "官方合作作品",
+      "prompt": "Create one square full-bleed album cover illustration for a twelve-album children's sing-along collection. Fully original mid-century cut-paper collage, tangible torn edges and matte gouache print textures, bold surprising silhouettes with simple geometry, subtle paper shadows. One clear focal point, vivid but restrained spot colours, generous negative space, immediately readable at thumbnail scale. No letters, text, title, logos, border, watermark, musicians' names or existing cartoon characters. Flat front view, art only. Two different toy instruments playing together, an ivory tambourine and a small slate-blue wooden xylophone, warm apricot background. Generic inanimate instruments only.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23e48-0dd6-7500-9e91-d90c746c6fc0/exec-d208b3a7-f9a5-4b0c-9bec-bebff54ae9ec.png",
+      "originalSha256": "43ceb33bbb0af60c29f2a3aebbc94abea934ec3d5d71205d268cad3135ad5025",
+      "path": "miniprogram/nursery/assets/sss-covers/band.jpg",
+      "bytes": 18777,
+      "sha256": "14b2a28ed6a3a2640666a5cac4c8cfd89a6ab77d42efd752429e71f67c127e6e"
+    },
+    {
+      "name": "party",
+      "category": "节日与庆祝",
+      "prompt": "Create one square full-bleed album cover illustration for a twelve-album children's sing-along collection. Fully original mid-century cut-paper collage, tangible torn edges and matte gouache print textures, bold surprising silhouettes with simple geometry, subtle paper shadows. One clear focal point, vivid but restrained spot colours, generous negative space, immediately readable at thumbnail scale. No letters, text, title, logos, border, watermark, musicians' names or existing cartoon characters. Flat front view, art only. One big red and yellow hand-cut party cracker bursting into a handful of stars and folded confetti, festive bright spruce-green backdrop. No writing.",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23e48-0dd6-7500-9e91-d90c746c6fc0/exec-43e3a479-5c62-4bc8-9dff-03fede5edceb.png",
+      "originalSha256": "777fa6d4303d9914381fc5ab8fbb0c58e734a5944881c18ba7ea45f6e3face14",
+      "path": "miniprogram/nursery/assets/sss-covers/party.jpg",
+      "bytes": 25758,
+      "sha256": "df9f33ed319fb88fa346af3ce1652af50d6c604e696ebcdc66bc2b3a889094f5"
+    },
+    {
+      "name": "album-childhood",
+      "prompt": "A finished square album illustration for a premium collection of children's music. Rich editorial printmaking: gouache painted shapes and hand-cut colored paper with very fine soft grain, subtle ink misregistration, graphic flat depth like a vintage concert poster, charming character acting, dynamic graphic composition with large shapes legible at 64px square. A real story in one frame, full bleed, no words, letters, numerals, logo, border, frames, staff notation or watermarks. Edition art, not a product photograph or plain object icon. Warm persimmon/coral field with plum and golden yellow. A young East Asian child with a dark bob and a mustard short jacket skips a jump rope under the long upward swoop of a large cobalt and yellow swallow kite, above nostalgic terracotta tiled Chinese courtyard rooftops, tiny poppy flowers. Bold S curve from lower left to top right, bright late afternoon; kite and child as clear silhouettes and expressive faces. ",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f33-5a5f-7ae1-9a9d-641329cdd0a2/exec-18e34a94-9ea9-40de-aa62-69710e1baf21.png",
+      "originalSha256": "6f0907720d29d5c7f65371f7a97279a86f961ddc5f4d7a619061f52b4a9d0374",
+      "path": "miniprogram/nursery/assets/sss-covers/album-childhood.jpg",
+      "bytes": 39518,
+      "sha256": "0d254dfdc2c7430a69849dd4a0df8a587a79970354827bae40b3354a5bd7427c"
+    },
+    {
+      "name": "album-radio",
+      "prompt": "A finished square album illustration for a premium collection of children's music. Rich editorial printmaking: gouache painted shapes and hand-cut colored paper with very fine soft grain, subtle ink misregistration, graphic flat depth like a vintage concert poster, charming character acting, dynamic graphic composition with large shapes legible at 64px square. A real story in one frame, full bleed, no words, letters, numerals, logo, border, frames, staff notation or watermarks. Edition art, not a product photograph or plain object icon. Luminous cerulean and deep ultramarine sky, pale apricot and red-orange. A small expressive rust-red fox wearing big golden headphones is sitting in a folded paper sailboat, nose raised as it listens; vast stylized ocean waves form sweeping concentric ripples, small white seabird and golden sun. Compose fox in the center left, paper sailboat lower middle, diagonal sweeping ripples. Ink blue and pale cyan reflections. ",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f33-5a5f-7ae1-9a9d-641329cdd0a2/exec-b0b34497-a965-4f3e-9360-7f9310ea2af0.png",
+      "originalSha256": "92354f9b48bf98011ac515e94a9eadc391782b0c6d5dbf0cdd3cfa12f85a9252",
+      "path": "miniprogram/nursery/assets/sss-covers/album-radio.jpg",
+      "bytes": 40975,
+      "sha256": "0ae6e47d10e8ec4a73b7871342127c255640255d684ef279a263abb669b8a6e8"
+    },
+    {
+      "name": "album-stage",
+      "prompt": "A finished square album illustration for a premium collection of children's music. Rich editorial printmaking: gouache painted shapes and hand-cut colored paper with very fine soft grain, subtle ink misregistration, graphic flat depth like a vintage concert poster, charming character acting, dynamic graphic composition with large shapes legible at 64px square. A real story in one frame, full bleed, no words, letters, numerals, logo, border, frames, staff notation or watermarks. Edition art, not a product photograph or plain object icon. A nighttime miniature stage seen from the best seat. Rich indigo and blackberry field, bold vermilion velvet curtains part diagonally to reveal a golden-yellow star-shaped spotlight. At its center an original joyful little turquoise dancer with a wide striped skirt and a small golden bird companion are mid-leap, long sweeping shadows and a handful of cut-paper confetti. Expressive poster-like theatrical silhouette with outstretched hands; no cinema equipment. ",
+      "sourcePath": "$CODEX_HOME/generated_images/01a23f33-5a5f-7ae1-9a9d-641329cdd0a2/exec-d6f7c944-2ab6-48fd-974d-20072d83dfe2.png",
+      "originalSha256": "05483e60d20df4e35c01710973428a57b9f5d409e11d982ad762909c46a6cf16",
+      "path": "miniprogram/nursery/assets/sss-covers/album-stage.jpg",
+      "bytes": 33900,
+      "sha256": "f39af6da8e53b5117748d4343a4412c22ba33c8a4423ba2769be5373c4ac3f8b"
+    }
+  ]
+}

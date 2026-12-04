@@ -61,6 +61,22 @@
       ]
     },
     {
+      "root": "nursery-lyrics-a",
+      "pages": []
+    },
+    {
+      "root": "nursery-lyrics-b",
+      "pages": []
+    },
+    {
+      "root": "nursery-lyrics-c",
+      "pages": []
+    },
+    {
+      "root": "nursery-lyrics-d",
+      "pages": []
+    },
+    {
       "root": "parenting",
       "name": "parenting",
       "pages": [

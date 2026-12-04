@@ -1,9 +1,12 @@
 const PLAYER_PATH = '/nursery/pages/music-box/index';
 
-function playerPath(scene, song) {
+function playerPath(scene, song, album) {
   const params = [];
   if (['all', 'active', 'sleep', 'favorites'].includes(scene)) params.push('scene=' + encodeURIComponent(scene));
-  if (song && require('../data/nursery-songs').SONGS.some(item => item.id === song)) params.push('song=' + encodeURIComponent(song));
+  if (['sss-audio', 'sss-video', 'original'].includes(album)) params.push('album=' + album);
+  if (require('./nursery-id').validSssId(song) || song && require('../data/nursery-songs').SONGS.some(item => item.id === song)) {
+    params.push('song=' + encodeURIComponent(song));
+  }
   return PLAYER_PATH + (params.length ? '?' + params.join('&') : '');
 }
 
@@ -11,7 +14,7 @@ function createPlayerRedirect(platform) {
   return {
     data: { failed: false },
     onLoad(options = {}) {
-      this._target = playerPath(options.scene, options.song);
+      this._target = playerPath(options.scene, options.song, options.album);
       this.openPlayer();
     },
     openPlayer() {

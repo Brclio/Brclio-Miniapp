@@ -102,6 +102,7 @@ for (const project of published) {
 // Match the small, bundled song art used by the native player and its system audio controls.
 const nurseryCovers = path.join(root, 'miniprogram/nursery/assets/covers');
 if (fs.existsSync(nurseryCovers)) fs.cpSync(nurseryCovers, path.join(output, 'assets/nursery-covers'), { recursive: true });
+fs.cpSync(path.join(root, 'miniprogram/nursery/assets/sss-covers'), path.join(output, 'assets/sss-covers'), { recursive: true });
 // Shared account avatars stay out of the WeChat package and load on demand.
 fs.cpSync(path.join(root, 'web/avatars'), path.join(output, 'avatars'), { recursive: true });
 const publicRoot = path.join(root, 'web/public');

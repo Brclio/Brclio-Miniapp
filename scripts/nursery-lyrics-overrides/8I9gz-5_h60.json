@@ -1,0 +1,22 @@
+[
+  [8000, 12380, "Hello, hello, hello, how are you?", "你好，你好，你好，最近好吗？"],
+  [12380, 16260, "Hello, hello, hello.", "你好，你好，你好。"],
+  [17000, 19380, "I'm good, I'm good.", "我很好，我很好。"],
+  [19380, 21940, "I'm great, I'm great.", "我棒极了，我棒极了。"],
+  [21940, 24220, "I'm wonderful!", "我好极啦！"],
+  [24220, 26560, "I'm good, I'm good.", "我很好，我很好。"],
+  [26560, 28860, "I'm great, I'm great.", "我棒极了，我棒极了。"],
+  [28860, 29980, "I'm wonderful!", "我好极啦！"],
+  [32000, 38260, "Hello, hello, hello, how are you?", "你好，你好，你好，最近好吗？"],
+  [38260, 42000, "Hello, hello, hello.", "你好，你好，你好。"],
+  [43000, 45220, "I'm tired, I'm tired.", "我累了，我累了。"],
+  [45220, 47580, "I'm hungry, I'm hungry.", "我饿了，我饿了。"],
+  [47580, 49820, "I'm not so good!", "我不太好！"],
+  [49820, 52300, "I'm tired, I'm tired.", "我累了，我累了。"],
+  [52300, 54560, "I'm hungry, I'm hungry.", "我饿了，我饿了。"],
+  [54560, 56980, "I'm not so good!", "我不太好！"],
+  [59000, 63600, "Hello, hello, hello, how are you?", "你好，你好，你好，最近好吗？"],
+  [63600, 68140, "Hello, hello, hello, how are you?", "你好，你好，你好，最近好吗？"],
+  [68140, 73000, "Hello, hello, hello, how are you?", "你好，你好，你好，最近好吗？"],
+  [73000, 77620, "Hello, hello, hello, how are you?", "你好，你好，你好，最近好吗？"]
+]

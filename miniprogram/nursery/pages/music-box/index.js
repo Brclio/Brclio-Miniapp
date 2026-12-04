@@ -1,42 +1,120 @@
-const { SONGS } = require('../../../data/nursery-songs');
+const { ALBUMS, getSong, listSongs, loadLibrary } = require('../../../lib/nursery-library');
+const { getAlbumCover } = require('../../../data/nursery-covers');
 const { getNurseryAudio } = require('../../../lib/nursery-audio');
 const { PLAYER_PATH } = require('../../../lib/nursery-link');
+const { loadLyrics, activeLyricIndex } = require('../../lyrics');
 
 const MODES = { sequence: '顺序播放', shuffle: '随机播放', 'repeat-one': '单曲循环' };
-const SCENES = [
-  { id: 'all', title: '全部儿歌', symbol: '♪' },
-  { id: 'active', title: '蹦跳时光', symbol: '☀' },
-  { id: 'sleep', title: '睡前轻听', symbol: '☾' },
-  { id: 'favorites', title: '我的收藏', symbol: '♡' }
-];
+const LANGUAGES = [{ id: 'both', title: '中英文' }, { id: 'zh', title: '仅中文' }, { id: 'en', title: '仅英文' }];
+const LANG_KEY = 'brclio.nursery.lyric-language.v1';
+const ALL = { id: 'all', title: '全部' }, FAVORITES = { id: 'favorites', title: '已收藏' };
+const ORIGINAL_SCENES = [ALL, { id: 'active', title: '蹦跳时光' }, { id: 'sleep', title: '睡前轻听' }, FAVORITES];
+const SSS_SCENES = [ALL, { id: 'single', title: '单曲' }, { id: 'compilation', title: '合集' }, FAVORITES];
+const PAGE_SIZE = 50;
+const PICKER_PAGE_SIZE = 25;
+const LYRIC_PAGE_SIZE = 100;
+const firstSong = listSongs('original')[0];
+
 function clock(seconds) {
   const value = Math.max(0, Math.floor(Number(seconds) || 0));
-  return Math.floor(value / 60).toString().padStart(2, '0') + ':' + (value % 60).toString().padStart(2, '0');
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor(value / 60) % 60;
+  return (hours ? hours + ':' : '') + String(minutes).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0');
+}
+function scenesFor(album) { return album === 'original' ? ORIGINAL_SCENES : SSS_SCENES; }
+function albumFor(song, mediaKind) { return song && song.work_id ? 'sss-' + (mediaKind === 'video' ? 'video' : 'audio') : 'original'; }
+function albums() {
+  return ALBUMS.map(album => Object.assign({}, album, { count: listSongs(album.id).length, cover: getAlbumCover(album.id).cover }));
+}
+function titleFor(song) { return song.displayTitle || song.title; }
+function searchText(value) {
+  return value.toLowerCase().replace(/['’]/g, '').replace(/[\s\-_,.，。!?！？|]+/g, ' ').trim();
 }
 
 Page({
   data: {
-    scenes: SCENES, scene: 'all', query: '', songs: [], total: SONGS.length,
-    currentSong: SONGS[0], status: 'idle', isPlaying: false, isLoading: false,
+    albums: [], album: 'original', scenes: ORIGINAL_SCENES, scene: 'all', query: '', songs: [],
+    picker: '', pickerQuery: '', pickerRows: [], pickerPage: 1, pickerPages: 1, pickerCount: 0, pickerAnchor: '',
+    pageNumber: 1, pages: 1, resultCount: 0, refreshing: false,
+    currentSong: firstSong, nowTitle: firstSong.title, status: 'idle', isPlaying: false, isLoading: false,
     currentTime: 0, duration: 0, currentTimeText: '00:00', durationText: '00:00',
     mode: 'sequence', modeText: MODES.sequence, favorite: false, favorites: [],
-    sleepText: '定时关闭', sleepActive: false, storageNotice: '', error: '', compact: false, statusText: '选一首，听听吧',
-    coverFailures: {}, listTitle: '全部儿歌', emptyTitle: '', emptyCopy: '', audioBackend: ''
+    sleepText: '定时关闭', currentSleepClock: '', sleepActive: false, storageNotice: '', error: '', compact: false, statusText: '待播放',
+    coverFailures: {}, listTitle: ALBUMS[0].title, emptyTitle: '', emptyCopy: '', audioBackend: '',
+    mediaKind: 'audio', foregroundAudio: false, videoNodes: [], languages: LANGUAGES, language: 'both', bilingual: false,
+    lyricsOpen: false, browsingLyrics: false, displayLyric: null, hasEarlierLines: false, hasLaterLines: false,
+    lyricRows: [], lyricIndex: -1, lyricAnchor: '', lyricMessage: '', lyricPartial: false, lyricFailed: false
   },
 
-  onLoad(options) {
+  onLoad(options = {}) {
     this._alive = true;
+    const loading = this.refreshLibrary();
     this._audio = getNurseryAudio();
-    const scene = options && options.scene;
-    if (SCENES.some(item => item.id === scene)) this.setData({ scene });
-    const song = options && options.song;
-    if (SONGS.some(item => item.id === song)) this._audio.select(song);
-    else if (!this._audio.getState().currentSong) {
-      const queue = SONGS.filter(item => scene !== 'sleep' && scene !== 'active' || item.scene === scene);
-      this._audio.select((queue[0] || SONGS[0]).id, { queue: queue.map(item => item.id) });
+    const shared = getSong(options.song);
+    const state = this._audio.getState();
+    this._followPickerQueue = !shared && !options.album && state.queueSource === 'favorites';
+    const album = ALBUMS.some(entry => entry.id === options.album) ? options.album : albumFor(shared || state.currentSong, shared ? 'audio' : state.mediaKind);
+    const scenes = scenesFor(album);
+    const scene = scenes.some(item => item.id === options.scene) ? options.scene : 'all';
+    let language = 'both';
+    try {
+      const saved = wx.getStorageSync(LANG_KEY);
+      if (LANGUAGES.some(option => option.id === saved)) language = saved;
+    } catch (_) {}
+    this.setData({ album, albums: albums(), scenes, scene, language });
+    const choose = (song, targetAlbum, targetScene) => {
+      const queue = listSongs(targetAlbum).filter(item => targetScene === 'all' || (targetScene === 'favorites' ? state.favorites.includes(item.id) : item.scene === targetScene));
+      const mediaKind = targetAlbum === 'sss-video' ? 'video' : 'audio';
+      if (song || queue[0]) this._audio.select((song || queue[0]).id, { mediaKind, queue: queue.map(item => item.id) });
+    };
+    if (shared) choose(shared, albumFor(shared, album === 'sss-video' ? 'video' : 'audio'), scene);
+    else if (!state.currentSong && !state.pendingSongId) choose(null, album, scene);
+    // A shared work may have been added after the packaged catalog was produced.
+    if (options.song && !shared) {
+      const initialId = (this._audio.getState().currentSong || {}).id;
+      loading.then(() => {
+        if (!this._alive || this._touched || (this._audio.getState().currentSong || {}).id !== initialId) return;
+        const fetched = getSong(options.song);
+        if (fetched) {
+          const target = albumFor(fetched, options.album === 'sss-video' ? 'video' : 'audio');
+          this.setData({ album: target, scenes: scenesFor(target), scene: 'all' });
+          choose(fetched, target, 'all');
+        }
+      });
     }
-    this._unsubscribe = this._audio.subscribe(state => this.applyAudioState(state));
+    this._unsubscribe = this._audio.subscribe(next => this.applyAudioState(next));
+    this._detachVideo = this._audio.attachVideoDriver({
+      play: token => {
+        const perform = () => {
+          if (!this._alive || !this.data.videoNodes.some(node => node.token === token) || this.data.status === 'paused') return;
+          this.videoContext(token).play();
+        };
+        if (wx.nextTick) wx.nextTick(perform); else perform();
+      },
+      pause: token => { if (this._alive && wx.createVideoContext) this.videoContext(token).pause(); },
+      seek: (seconds, token) => { if (this._alive && wx.createVideoContext) this.videoContext(token).seek(seconds); }
+    });
     if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
+  },
+  refreshLibrary(event) {
+    const manual = !!event;
+    this.setData({ refreshing: true });
+    return loadLibrary(wx).then(updated => {
+      if (!this._alive) return;
+      this._searchEntries = null;
+      this._audio.refreshLibrary();
+      this.setData({ albums: albums(), refreshing: false });
+      this.updateList();
+      this.updatePicker();
+      if (manual) wx.showToast({ title: updated ? '曲库已更新' : '暂用本地曲库', icon: 'none' });
+    }, () => {
+      if (this._alive) {
+        this.setData({ albums: albums(), refreshing: false });
+        this.updateList();
+        this.updatePicker();
+        if (manual) wx.showToast({ title: '未能刷新，仍可选歌', icon: 'none' });
+      }
+    });
   },
   onShow() {
     if (this._audio) {
@@ -44,81 +122,335 @@ Page({
       this._audio.onPageShow();
     }
   },
-  onHide() { if (this._audio) this._audio.onPageHide(); },
-  onUnload() {
-    this._alive = false;
-    if (this._unsubscribe) this._unsubscribe();
+  onReady() {
+    if (!wx.createIntersectionObserver) return;
+    this._playerObserver = wx.createIntersectionObserver(this, { thresholds: [0, 0.01] });
+    this._playerObserver.relativeToViewport().observe('#music-player', entry => {
+      if (!this._alive || !entry.boundingClientRect) return;
+      const compact = entry.boundingClientRect.bottom <= 1;
+      if (compact !== this.data.compact) this.setData({ compact });
+    });
+  },
+  onHide() {
+    if (this._audio && (this.data.mediaKind === 'video' || this.data.foregroundAudio)) this._audio.pause();
     if (this._audio) this._audio.onPageHide();
   },
+  onUnload() {
+    this.onHide();
+    if (this._playerObserver) this._playerObserver.disconnect();
+    if (this._detachVideo) this._detachVideo();
+    this._alive = false;
+    if (this._unsubscribe) this._unsubscribe();
+  },
   onPageScroll(event) {
+    if (this._playerObserver) return;
     const compact = event.scrollTop > 450;
     if (compact !== this.data.compact) this.setData({ compact });
   },
+  videoContext(token) { return wx.createVideoContext('song-video-' + token, this); },
+  onVideoEvent(event) { this._audio.videoEvent(Number(event.currentTarget.dataset.token), event.type, event.detail || {}); },
   applyAudioState(state) {
     if (!this._alive) return;
     this._state = state;
-    const song = state.currentSong || SONGS[0];
-    if (this.data.currentSong.id !== song.id) this._seeking = false;
+    const song = state.currentSong || firstSong;
+    if (this.data.currentSong.id !== song.id || this.data.mediaKind !== state.mediaKind) this._seeking = false;
     const duration = state.duration || song.duration || 0;
-    const playing = state.status === 'playing';
-    const loading = state.status === 'loading';
-    this.setData({
-      currentSong: song, status: state.status, isPlaying: playing, isLoading: loading,
-      currentTime: this._seeking ? this.data.currentTime : state.currentTime,
-      currentTimeText: clock(this._seeking ? this.data.currentTime : state.currentTime),
-      duration, durationText: clock(duration), mode: state.mode, modeText: MODES[state.mode] || MODES.sequence,
-      favorites: state.favorites, favorite: state.favorites.indexOf(song.id) !== -1,
-      sleepActive: state.sleepRemaining > 0,
+    const playing = state.status === 'playing', loading = state.status === 'loading';
+    const time = this._seeking ? this.data.currentTime : state.currentTime;
+    const mediaKind = state.mediaKind || 'audio';
+    const patch = {
+      status: state.status, isPlaying: playing, isLoading: loading,
+      currentTime: time, currentTimeText: clock(time), duration, durationText: clock(duration),
+      mode: state.mode, modeText: MODES[state.mode] || MODES.sequence,
+      favorite: state.favorites.indexOf(song.id) !== -1, sleepActive: state.sleepRemaining > 0,
+      currentSleepClock: state.sleepRemaining > 0 ? clock(state.sleepRemaining) : '',
       sleepText: state.sleepRemaining > 0 ? clock(state.sleepRemaining) + ' 后停止' : '定时关闭',
-      error: state.error || '', storageNotice: state.storageNotice || '', audioBackend: state.audioBackend,
-      statusText: loading ? '正在加载音乐…' : playing ? '正在播放' : state.status === 'error' ? '暂时无法播放' : state.status === 'paused' ? '已暂停，慢慢来' : '选一首，听听吧'
-    });
-    const listSignature = [song.id, playing, state.favorites.join(',')].join('|');
-    if (this._listSignature !== listSignature) {
-      this._listSignature = listSignature;
+      error: state.error || '', storageNotice: state.storageNotice || '', audioBackend: state.audioBackend, mediaKind, foregroundAudio: !!state.foregroundAudio,
+      statusText: loading ? '正在加载…' : playing ? '正在播放' : state.status === 'error' ? '暂时无法播放' : state.status === 'paused' ? '已暂停' : '待播放'
+    };
+    const playingAlbum = albumFor(song, mediaKind);
+    if (this._followPickerQueue && song.id !== this._renderedId && playingAlbum !== this.data.album) {
+      Object.assign(patch, { album: playingAlbum, scenes: scenesFor(playingAlbum), scene: 'all', query: '', pageNumber: 1 });
+    }
+    if (song.id !== this._renderedId || mediaKind !== this.data.mediaKind || this.data.nowTitle !== titleFor(song) || song.video && this.data.currentSong.video && song.video.url !== this.data.currentSong.video.url) {
+      this._renderedId = song.id;
+      Object.assign(patch, { currentSong: song, nowTitle: titleFor(song) });
+    }
+    const nativeUrl = state.foregroundAudio ? state.foregroundUrl : mediaKind === 'video' && song.video && (state.videoPlaybackUrl || song.video.url);
+    if (nativeUrl && state.videoToken && state.status !== 'idle') {
+      if (!this.data.videoNodes.some(item => item.token === state.videoToken)) {
+        patch.videoNodes = [{ token: state.videoToken, url: nativeUrl, start: state.videoStartTime || 0, audioOnly: !!state.foregroundAudio }];
+      }
+    } else if (this.data.videoNodes.length) patch.videoNodes = [];
+    if (this.data.favorites.join() !== state.favorites.join()) patch.favorites = state.favorites;
+    this.setData(patch);
+    if (this._lyricSong !== song.id) this.readLyrics(song);
+    else this.syncLyrics(time);
+    const signature = [song.id, mediaKind, playing, state.favorites.join(',')].join('|');
+    if (this._listSignature !== signature) {
+      this._listSignature = signature;
       this.updateList();
+      this.updatePicker();
     }
   },
-  updateList() {
-    const { scene, favorites, query, currentSong, isPlaying } = this.data;
-    const text = query.trim().toLowerCase();
-    const songs = SONGS.filter(song => {
-      const matches = scene === 'all' || (scene === 'favorites' ? favorites.indexOf(song.id) !== -1 : song.scene === scene || (song.scenes || []).indexOf(scene) !== -1);
-      return matches && (!text || song.title.toLowerCase().indexOf(text) !== -1);
-    }).map((song, index) => ({
-      id: song.id, title: song.title, cover: song.cover, number: String(index + 1).padStart(2, '0'),
-      sceneLabel: song.scene === 'sleep' ? '睡前轻听' : '蹦跳儿歌', durationText: clock(song.duration),
-      favorite: favorites.indexOf(song.id) !== -1,
-      selected: !!currentSong && song.id === currentSong.id,
-      playing: !!currentSong && song.id === currentSong.id && isPlaying
-    }));
-    this._visibleIds = songs.map(song => song.id);
-    this.setData({ songs, listTitle: scene === 'favorites' ? '收藏的儿歌' : scene === 'sleep' ? '睡前轻听' : scene === 'active' ? '蹦跳时光' : '全部儿歌',
-      emptyTitle: text ? '还没找到这首歌' : '把喜欢的儿歌留下来',
-      emptyCopy: text ? '换个歌名试试，或清空搜索看看。' : '点击歌曲旁的爱心，下次就能在这里找到。'
+  readLyrics(song) {
+    this._lyricSong = song.id;
+    const version = this._lyricVersion = (this._lyricVersion || 0) + 1;
+    this._lines = [];
+    this._windowStart = -1;
+    this._previewLine = undefined;
+    this.setData({ lyricRows: [], displayLyric: null, browsingLyrics: false, lyricIndex: -1, lyricAnchor: '', lyricMessage: '正在读取歌词…', bilingual: false, lyricPartial: false, lyricFailed: false });
+    loadLyrics(song).then(result => {
+      if (!this._alive || this._lyricVersion !== version) return;
+      this._lines = result.lines;
+      const bilingual = result.lines.some(line => line.en) && result.lines.some(line => line.zh);
+      this.setData({ bilingual, lyricPartial: !!result.partial, lyricMessage: result.lines.length ? '' : '这首作品还没有同步歌词' });
+      this.syncLyrics(this.data.currentTime);
+    }, () => {
+      if (this._alive && this._lyricVersion === version) this.setData({ lyricMessage: '歌词暂时无法读取', lyricFailed: true });
     });
+  },
+  retryLyrics() { this.readLyrics(this.data.currentSong); },
+  syncLyrics(seconds) {
+    if (!this._lines || !this._lines.length) return;
+    const index = activeLyricIndex(this._lines, seconds);
+    let focus = index;
+    if (focus < 0) {
+      // Position the viewport near the next line during intros and instrumental gaps.
+      let low = 0, high = this._lines.length;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (this._lines[middle].start < seconds) low = middle + 1;
+        else high = middle;
+      }
+      focus = Math.min(low, this._lines.length - 1);
+    }
+    const patch = {};
+    const inGap = index < 0 && this.data.status !== 'idle' && Math.abs(this._lines[focus].start - seconds) > 5;
+    const preview = inGap ? -1 : focus;
+    if (preview !== this._previewLine) {
+      this._previewLine = preview;
+      patch.displayLyric = inGap ? null : this._lines[focus];
+      patch.lyricMessage = inGap ? '此处暂无同步歌词' : '';
+    }
+    if (index !== this.data.lyricIndex) patch.lyricIndex = index;
+    if (this.data.lyricsOpen && !this.data.browsingLyrics) {
+      if (this._windowStart < 0 || focus < this._windowStart || focus >= this._windowStart + LYRIC_PAGE_SIZE) {
+        Object.assign(patch, this.lyricPage(focus));
+      }
+      // Keep one short line of context above the active verse on the expanded page.
+      const prior = this._lines[focus - 1];
+      const anchorIndex = focus > this._windowStart && prior && String(prior.en || prior.zh).length < 75 ? focus - 1 : focus;
+      const anchor = 'line-' + anchorIndex;
+      if (anchor !== this.data.lyricAnchor) patch.lyricAnchor = anchor;
+    }
+    if (Object.keys(patch).length) this.setData(patch);
+  },
+  lyricPage(index) {
+    const start = Math.max(0, Math.floor(index / LYRIC_PAGE_SIZE) * LYRIC_PAGE_SIZE);
+    this._windowStart = start;
+    return {
+      lyricRows: this._lines.slice(start, start + LYRIC_PAGE_SIZE).map((line, offset) => ({
+        index: start + offset, start: line.start, en: line.en, zh: line.zh
+      })),
+      hasEarlierLines: start > 0, hasLaterLines: start + LYRIC_PAGE_SIZE < this._lines.length
+    };
+  },
+  setLyricsNavigation(expanded) {
+    if (wx.setNavigationBarColor) wx.setNavigationBarColor({
+      frontColor: expanded ? '#ffffff' : '#000000', backgroundColor: expanded ? '#192d41' : '#fefcf6'
+    });
+  },
+  openLyrics() {
+    this.setLyricsNavigation(true);
+    this._windowStart = -1;
+    this.setData({ lyricsOpen: true, browsingLyrics: false, lyricAnchor: '' });
+    this.syncLyrics(this.data.currentTime);
+  },
+  closeLyrics() {
+    if (!this.data.lyricsOpen) return;
+    this.setLyricsNavigation(false);
+    this.setData({ lyricsOpen: false, browsingLyrics: false, lyricRows: [], lyricAnchor: '' });
+  },
+  browseLyrics() {
+    if (!this.data.browsingLyrics) this.setData({ browsingLyrics: true });
+  },
+  followLyrics() {
+    this.setData({ browsingLyrics: false, lyricAnchor: '' });
+    this.syncLyrics(this.data.currentTime);
+  },
+  pageLyrics(event) {
+    const direction = Number(event.currentTarget.dataset.direction);
+    const start = this._windowStart + direction * LYRIC_PAGE_SIZE;
+    if (Math.abs(direction) !== 1 || start < 0 || start >= this._lines.length) return;
+    this.setData(Object.assign(this.lyricPage(start), { browsingLyrics: true, lyricAnchor: 'line-' + start }));
+  },
+  changeLanguage(event) {
+    const language = event.currentTarget.dataset.language;
+    if (!LANGUAGES.some(option => option.id === language)) return;
+    this.setData({ language });
+    try { wx.setStorageSync(LANG_KEY, language); } catch (_) {}
+  },
+  seekLyric(event) {
+    this.setData({ browsingLyrics: false });
+    this._audio.seek(Number(event.currentTarget.dataset.start));
+  },
+  updateList() {
+    const { album, scene, favorites, query, currentSong, isPlaying, mediaKind } = this.data;
+    const search = query.trim().toLowerCase(), saved = new Set(favorites);
+    const matches = listSongs(album).filter(song => {
+      const inScene = scene === 'all' || (scene === 'favorites' ? saved.has(song.id) : song.scene === scene);
+      return inScene && (!search || titleFor(song).toLowerCase().includes(search) || song.title.toLowerCase().includes(search));
+    });
+    const pages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+    const pageNumber = Math.min(pages, this.data.pageNumber);
+    const offset = (pageNumber - 1) * PAGE_SIZE;
+    const songs = matches.slice(offset, offset + PAGE_SIZE).map(song => {
+      const selected = currentSong.id === song.id && (album === 'sss-video') === (mediaKind === 'video');
+      return { id: song.id, title: titleFor(song), cover: song.cover, sceneLabel: song.work_id && song.songType === 'compilation' && song.category !== '长篇合集' ? song.category + ' · 合集' : song.category || (song.scene === 'sleep' ? '睡前轻听' : '蹦跳儿歌'),
+        durationText: song.duration ? clock(song.duration) : '', favorite: saved.has(song.id), selected, playing: selected && isPlaying };
+    });
+    this._visibleIds = matches.map(song => song.id);
+    this.setData({ songs, pages, pageNumber, resultCount: matches.length, listTitle: ALBUMS.find(item => item.id === album).title,
+      emptyTitle: search ? '还没找到这首歌' : scene === 'favorites' ? '把喜欢的儿歌留下来' : '暂无曲目',
+      emptyCopy: search ? '换个歌名试试，或清空搜索。' : scene === 'favorites' ? '点击歌曲旁的爱心，就能在这里找到。' : ''
+    });
+  },
+  switchAlbum(event) {
+    const album = event.currentTarget.dataset.album;
+    if (!ALBUMS.some(item => item.id === album) || album === this.data.album) return;
+    this._touched = true;
+    this._followPickerQueue = false;
+    this.setData({ album, scenes: scenesFor(album), scene: 'all', query: '', pageNumber: 1 });
+    this.updateList();
+    if (this.data.status === 'idle' && !this.data.currentTime && this._visibleIds.length) {
+      const id = this._visibleIds.includes(this.data.currentSong.id) ? this.data.currentSong.id : this._visibleIds[0];
+      this._audio.select(id, { mediaKind: album === 'sss-video' ? 'video' : 'audio', queue: this._visibleIds });
+    }
+  },
+  switchMedium() {
+    const song = this.data.currentSong;
+    if (!song.audio || !song.video) return;
+    this._touched = true;
+    const kind = this.data.mediaKind === 'audio' ? 'video' : 'audio';
+    const album = albumFor(song, kind);
+    this.setData({ album, scenes: scenesFor(album), scene: 'all', query: '', pageNumber: 1 });
+    this._audio.setMediaKind(kind, { autoplay: this.data.status !== 'paused' });
+    this.updateList();
+  },
+  pageList(event) {
+    const n = this.data.pageNumber + Number(event.currentTarget.dataset.delta);
+    if (n >= 1 && n <= this.data.pages) { this.setData({ pageNumber: n }); this.updateList(); wx.pageScrollTo({ selector: '#playlist', duration: 180 }); }
   },
   onCoverError(event) {
     const id = event.currentTarget.dataset.id;
-    if (!SONGS.some(song => song.id === id) || this.data.coverFailures[id]) return;
-    this.setData({ coverFailures: Object.assign({}, this.data.coverFailures, { [id]: true }) });
+    if (getSong(id) && !this.data.coverFailures[id]) this.setData({ coverFailures: Object.assign({}, this.data.coverFailures, { [id]: true }) });
   },
   switchScene(event) {
     const scene = event.currentTarget.dataset.scene;
-    if (!SCENES.some(item => item.id === scene)) return;
-    this.setData({ scene }); this.updateList();
+    if (this.data.scenes.some(item => item.id === scene)) { this.setData({ scene, pageNumber: 1 }); this.updateList(); }
   },
-  searchSongs(event) { this.setData({ query: event.detail.value || '' }); this.updateList(); },
-  clearSearch() { this.setData({ query: '' }); this.updateList(); },
+  searchSongs(event) { this.setData({ query: event.detail.value || '', pageNumber: 1 }); this.updateList(); },
+  clearSearch() { this.setData({ query: '', pageNumber: 1 }); this.updateList(); },
+  openPicker(event) {
+    const picker = event.currentTarget.dataset.picker;
+    if (picker !== 'search' && picker !== 'favorites') return;
+    this.setData({ picker, pickerQuery: '', pickerPage: 1 });
+    this.updatePicker();
+  },
+  closePicker() {
+    if (!this.data.picker) return;
+    this.setData({ picker: '', pickerRows: [], pickerQuery: '', pickerAnchor: '' });
+    this._pickerIds = [];
+  },
+  closeOverlay() {
+    if (this.data.picker) this.closePicker();
+    else this.closeLyrics();
+  },
+  searchLibrary(event) {
+    this.setData({ pickerQuery: event.detail.value || '', pickerPage: 1 });
+    this.updatePicker();
+  },
+  clearLibrarySearch() { this.searchLibrary({ detail: { value: '' } }); },
+  searchEntries() {
+    if (this._searchEntries) return this._searchEntries;
+    const entries = new Map();
+    for (const album of ALBUMS) {
+      for (const song of listSongs(album.id)) {
+        if (entries.has(song.id)) continue;
+        const title = searchText(titleFor(song));
+        const text = searchText([title, song.title, song.artist, song.work_id ? 'SSS' : '', song.category || ''].join(' '));
+        entries.set(song.id, { song, title, text });
+      }
+    }
+    this._searchEntries = Array.from(entries.values());
+    return this._searchEntries;
+  },
+  updatePicker() {
+    const { picker, pickerQuery, currentSong, favorites } = this.data;
+    if (!picker) return;
+    let matches;
+    const saved = new Set(favorites);
+    if (picker === 'favorites') {
+      matches = favorites.map(getSong).filter(Boolean);
+    } else {
+      const query = searchText(pickerQuery);
+      const words = query.split(' ').filter(Boolean);
+      const groups = [[], [], [], []];
+      for (const entry of this.searchEntries()) {
+        if (!words.every(word => entry.text.includes(word))) continue;
+        let rank = 3;
+        if (!query || entry.title === query) rank = 0;
+        else if (entry.title.startsWith(query)) rank = 1;
+        else if (words.every(word => entry.title.includes(word))) rank = 2;
+        groups[rank].push(entry.song);
+      }
+      matches = [].concat(...groups);
+    }
+    const pages = Math.max(1, Math.ceil(matches.length / PICKER_PAGE_SIZE));
+    const page = Math.min(this.data.pickerPage, pages);
+    const start = (page - 1) * PICKER_PAGE_SIZE;
+    const rows = matches.slice(start, start + PICKER_PAGE_SIZE).map(song => ({
+      id: song.id, title: titleFor(song), cover: song.cover, artist: song.artist, time: song.duration ? clock(song.duration) : '',
+      audio: !!song.url, video: !!song.video, favorite: saved.has(song.id), current: currentSong.id === song.id
+    }));
+    this._pickerIds = matches.map(song => song.id);
+    this.setData({ pickerRows: rows, pickerPage: page, pickerPages: pages, pickerCount: matches.length,
+      pickerAnchor: rows.length ? 'pick-' + rows[0].id : '' });
+  },
+  turnPickerPage(event) {
+    const page = this.data.pickerPage + Number(event.currentTarget.dataset.delta);
+    if (page < 1 || page > this.data.pickerPages) return;
+    this.setData({ pickerPage: page });
+    this.updatePicker();
+  },
+  playFromPicker(event) {
+    const { id, kind } = event.currentTarget.dataset;
+    const song = getSong(id);
+    if (!this.data.picker || !this._pickerIds.includes(id) || !song ||
+        (kind === 'audio' ? !song.url : kind !== 'video' || !song.video)) return;
+    const queueSource = this.data.picker;
+    const queue = this._pickerIds;
+    this._touched = true;
+    this._followPickerQueue = true;
+    this.closePicker();
+    const album = albumFor(song, kind);
+    this.setData({ album, scenes: scenesFor(album), scene: 'all', query: '', pageNumber: 1 });
+    this._audio.play(id, { queue, queueSource, mediaKind: kind });
+    this.updateList();
+    this.scrollToPlayer();
+  },
   playSong(event) {
-    const id = event.currentTarget.dataset.id;
-    if (!SONGS.some(song => song.id === id)) return;
-    if (this.data.currentSong.id === id && (this.data.isPlaying || this.data.isLoading)) this._audio.pause();
-    else this._audio.play(id, { queue: this._visibleIds });
+    const id = event.currentTarget.dataset.id, kind = this.data.album === 'sss-video' ? 'video' : 'audio';
+    if (!getSong(id)) return;
+    this._touched = true;
+    this._followPickerQueue = false;
+    if (this.data.currentSong.id === id && this.data.mediaKind === kind && (this.data.isPlaying || this.data.isLoading)) this._audio.pause();
+    else this._audio.play(id, { queue: this._visibleIds, mediaKind: kind });
   },
-  togglePlayback() { this._audio.toggle(); },
-  previousSong() { this._audio.previous(); },
-  nextSong() { this._audio.next(); },
+  togglePlayback() { this._touched = true; this._audio.toggle(); },
+  previousSong() { this._touched = true; this._audio.previous(); },
+  nextSong() { this._touched = true; this._audio.next(); },
   changeMode() {
     this._audio.cycleMode();
     wx.showToast({ title: MODES[this._audio.getState().mode], icon: 'none' });
@@ -131,6 +463,7 @@ Page({
     this._seeking = true;
     this._seekSongId = this.data.currentSong.id;
     this.setData({ currentTime: event.detail.value, currentTimeText: clock(event.detail.value) });
+    this.syncLyrics(event.detail.value);
   },
   seekSong(event) {
     this._seeking = false;
@@ -157,13 +490,15 @@ Page({
     });
   },
   retryPlayback() { this._audio.play(this.data.currentSong.id); },
+  showSongTitle() { wx.showModal({ title: this.data.currentSong.artist, content: titleFor(this.data.currentSong), showCancel: false, confirmText: '关闭' }); },
   scrollToPlayer() { wx.pageScrollTo({ scrollTop: 0, duration: 220 }); },
+  shareQuery() {
+    const song = this.data.currentSong;
+    return 'song=' + encodeURIComponent(song.id) + (song.work_id ? '&album=' + albumFor(song, this.data.mediaKind) : '');
+  },
   onShareAppMessage() {
     const song = this.data.currentSong;
-    return { title: '一起听《' + song.title + '》 · Brclio 儿歌陪伴', path: PLAYER_PATH + '?song=' + encodeURIComponent(song.id), imageUrl: song.cover };
+    return { title: '一起听《' + titleFor(song) + '》 · Brclio 儿歌陪伴', path: PLAYER_PATH + '?' + this.shareQuery(), imageUrl: song.cover };
   },
-  onShareTimeline() {
-    const song = this.data.currentSong;
-    return { title: '一起听《' + song.title + '》 · Brclio 儿歌陪伴', query: 'song=' + encodeURIComponent(song.id) };
-  }
+  onShareTimeline() { return { title: '一起听《' + this.data.nowTitle + '》 · Brclio 儿歌陪伴', query: this.shareQuery() }; }
 });

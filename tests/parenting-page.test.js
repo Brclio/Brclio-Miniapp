@@ -37,6 +37,7 @@ function host(options = {}) {
     getBackgroundAudioManager() { audioCreations++; return manager; },
     getStorageSync(key) { if (options.failStorageReads) throw new Error('storage unavailable'); return storage.get(key); },
     setStorageSync(key, value) { if (options.failStorageWrites) throw new Error('storage full'); storage.set(key, value); },
+    createVideoContext(id) { return { play() { calls.push(['video-play', id]); }, pause() { calls.push(['video-pause', id]); }, seek(t) { calls.push(['video-seek', id, t]); } }; },
     showShareMenu() {}, showActionSheet: value => sheets.push(value),
     showToast: value => toasts.push(value), pageScrollTo: value => scrolls.push(value)
   };
@@ -51,7 +52,8 @@ function host(options = {}) {
       if (id === '../../../data/nursery-songs') return { SONGS };
       if (id === '../../../lib/nursery-link') return require('../miniprogram/lib/nursery-link');
       if (id === '../../../lib/nursery-audio') return { getNurseryAudio: () => audio };
-      throw new Error('Unexpected require ' + id);
+      if (id === '../../lyrics' && options.lyricLoader) return { ...require(path.resolve(pagePath, id)), loadLyrics: options.lyricLoader };
+      return require(path.resolve(pagePath, id));
     }
   });
   const updates = [];
@@ -350,5 +352,184 @@ test('a failed bundled image falls back without changing playback or losing list
   assert.equal(h.sources.length, 1);
   h.page.onCoverError(event({ id: 'https://attacker.test/file' }));
   assert.deepEqual(Object.keys(h.page.data.coverFailures), [song.id]);
+  h.cleanup();
+});
+
+test('SSS albums page and search the complete catalog; switching a paired work uses its retained position', () => {
+  const h = host(), p = h.page;
+  assert.deepEqual(plain(p.data.albums).map(a => [a.id, a.count]), [['original', 47], ['sss-audio', 739], ['sss-video', 739]]);
+  p.switchAlbum(event({ album: 'sss-audio' }));
+  assert.equal(p.data.songs.length, 50);
+  p.pageList(event({ delta: 1 }));
+  assert.equal(p.data.pageNumber, 2);
+  p.searchSongs(input('10 Apples On My Head'));
+  assert.equal(p.data.pageNumber, 1);
+  const id = 'sss-0lS9btv3GVk';
+  h.play(id);
+  h.manager.currentTime = 17; h.emit('TimeUpdate');
+  p.switchMedium();
+  assert.equal(p.data.mediaKind, 'video');
+  const video = p.data.videoNodes[0];
+  assert.equal(video.start, 17);
+  assert.equal(video.url, 'https://4.media.bornforthis.cn/v/0lS9btv3GVk/index.m3u8');
+  assert.deepEqual(h.calls.at(-1), ['video-play', 'song-video-' + video.token]);
+  const fireVideo = (type, detail) => p.onVideoEvent({ type, detail, currentTarget: { dataset: { token: video.token } } });
+  fireVideo('play', {}); fireVideo('timeupdate', { currentTime: 22, duration: 326 });
+  assert.match(p.onShareAppMessage().path, /song=sss-0lS9btv3GVk&album=sss-video$/);
+  p.switchMedium();
+  assert.equal(h.manager.startTime, 22);
+  assert.equal(p.data.videoNodes.length, 0);
+  fireVideo('ended', {});
+  assert.equal(p.data.currentSong.id, id);
+  h.cleanup();
+});
+
+test('a shared video opens in its own album and waits for the listener', () => {
+  const h = host({ query: { album: 'sss-video', song: 'sss-cFwWLLbHC1g' } });
+  assert.equal(h.page.data.currentSong.work_id, 'cFwWLLbHC1g');
+  assert.equal(h.page.data.album, 'sss-video');
+  assert.equal(h.page.data.mediaKind, 'video');
+  assert.equal(h.page.data.videoNodes.length, 0);
+  assert.equal(h.sources.length, 0);
+  h.page.togglePlayback();
+  assert.match(h.page.data.videoNodes[0].url, /^https:\/\/31\.media\./);
+  h.cleanup();
+});
+
+test('long bilingual lyrics follow the media clock, preserve language and ignore a superseded lyric load', async () => {
+  let finishOld;
+  const cues = Array.from({ length: 500 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.9, en: 'E' + i, zh: '中' + i }));
+  const h = host({ lyricLoader: song => song.work_id ? Promise.resolve({ lines: cues }) : new Promise(resolve => { finishOld = resolve; }) });
+  const p = h.page;
+  p.switchAlbum(event({ album: 'sss-audio' })); h.play('sss-0lS9btv3GVk');
+  await Promise.resolve();
+  assert.equal(p.data.bilingual, true);
+  assert.equal(p.data.lyricRows.length, 0);
+  assert.equal(p.data.displayLyric.en, 'E0');
+  p.openLyrics();
+  h.manager.duration = 1000; h.manager.currentTime = 900; h.emit('TimeUpdate');
+  assert.equal(p.data.lyricIndex, 450);
+  assert.ok(p.data.lyricRows.length <= 100);
+  assert.ok(p.data.lyricRows.some(row => row.index === 450));
+  p.changeLanguage(event({ language: 'zh' }));
+  assert.equal(p.data.language, 'zh');
+  h.manager.currentTime = 0; h.emit('TimeUpdate');
+  assert.equal(p.data.lyricIndex, 0);
+  finishOld({ lines: [] });
+  await Promise.resolve();
+  assert.equal(p.data.bilingual, true);
+  assert.equal(p.data.lyricRows[0].en, 'E0');
+  p.pageLyrics(event({ direction: 1 }));
+  assert.equal(p.data.lyricRows[0].index, 100);
+  h.manager.currentTime = 2; h.emit('TimeUpdate');
+  assert.equal(p.data.lyricRows[0].index, 100);
+  p.followLyrics();
+  assert.equal(p.data.lyricRows[0].index, 0);
+  p.closeLyrics();
+  assert.equal(p.data.displayLyric.zh, '中1');
+  assert.equal(p.data.lyricRows.length, 0);
+  h.manager.duration = 1030; h.manager.currentTime = 1020; h.emit('TimeUpdate');
+  assert.equal(p.data.displayLyric, null);
+  assert.equal(p.data.lyricMessage, '此处暂无同步歌词');
+  h.manager.currentTime = 998; h.emit('TimeUpdate');
+  assert.equal(p.data.displayLyric.en, 'E499');
+  h.cleanup();
+});
+
+test('the player precedes the albums; full lyrics and language controls live in the expanded panel', () => {
+  const template = fs.readFileSync(path.join(pagePath, 'index.wxml'), 'utf8');
+  const player = template.indexOf('id="music-player"');
+  const lyrics = template.indexOf('class="lyric-preview ');
+  const controls = template.indexOf('class="playback-controls"');
+  const albums = template.indexOf('class="album-tabs"');
+  const overlay = template.indexOf('<page-container show="{{lyricsOpen || !!picker}}"');
+  assert.ok(player >= 0 && player < lyrics && lyrics < controls && controls < albums && albums < overlay);
+  assert.match(template.slice(lyrics, controls), /bindtap="openLyrics"/);
+  assert.doesNotMatch(template.slice(0, overlay), /lyricRows|class="language-tabs"/);
+  assert.match(template.slice(overlay), /class="lyrics-scroll"/);
+  assert.match(template.slice(overlay), /bindtap="closeLyrics"/);
+});
+
+test('manual catalog refresh belongs to the album header and background refresh stays quiet', async () => {
+  const template = fs.readFileSync(path.join(pagePath, 'index.wxml'), 'utf8');
+  const header = template.slice(template.indexOf('class="nursery-heading"'), template.indexOf('class="album-tabs"'));
+  assert.match(header, /bindtap="refreshLibrary"/);
+  assert.equal((template.match(/bindtap="refreshLibrary"/g) || []).length, 1);
+  const h = host();
+  await Promise.resolve();
+  assert.equal(h.toasts.length, 0);
+  await h.page.refreshLibrary({ type: 'tap' });
+  assert.equal(h.toasts.at(-1).title, '暂用本地曲库');
+  assert.equal(h.page.data.albums.length, 3);
+  assert.equal(h.page.data.refreshing, false);
+  h.cleanup();
+});
+
+test('player search deduplicates paired works across albums and selects a format without changing the queue while browsing', () => {
+  const h = host(), p = h.page;
+  const originalQueue = h.audio.getState().queue.slice();
+  const template = fs.readFileSync(path.join(pagePath, 'index.wxml'), 'utf8');
+  for (const mode of ['search', 'favorites']) {
+    assert.match(template.slice(0, template.indexOf('class="media-display"')), new RegExp('data-picker="' + mode + '" bindtap="openPicker"'));
+  }
+  p.openPicker(event({ picker: 'search' }));
+  assert.equal(p.data.pickerCount, 47 + 739);
+  assert.equal(p.data.pickerPage, 1);
+  assert.equal(p.data.pickerRows.length, 25);
+  p.turnPickerPage(event({ delta: 1 }));
+  assert.equal(p.data.pickerPage, 2);
+  p.searchLibrary(input('Treetop Family'));
+  assert.ok(p.data.pickerCount > 2);
+  assert.ok(p.data.pickerRows.slice(0, 2).every(item => item.title.startsWith('Treetop Family')));
+  p.searchLibrary(input('  aPpLes 10  '));
+  assert.equal(p.data.pickerPage, 1);
+  const match = p.data.pickerRows.find(item => item.id === 'sss-0lS9btv3GVk');
+  assert.ok(match.audio && match.video);
+  assert.equal(match.favorite, false);
+  const matches = plain(p._pickerIds);
+  assert.equal(matches.filter(id => id === match.id).length, 1);
+  p.toggleFavorite(event({ id: match.id }));
+  assert.equal(p.data.pickerRows.find(item => item.id === match.id).favorite, true);
+  assert.deepEqual(h.audio.getState().queue, originalQueue);
+  p.playFromPicker(event({ id: match.id, kind: 'video' }));
+  assert.equal(p.data.currentSong.id, match.id);
+  assert.equal(p.data.mediaKind, 'video');
+  assert.equal(p.data.album, 'sss-video');
+  assert.equal(p.data.picker, '');
+  assert.deepEqual(h.audio.getState().queue, matches);
+  p.openPicker(event({ picker: 'search' }));
+  p.searchLibrary(input('不存在的歌名abcxyz'));
+  assert.equal(p.data.pickerCount, 0);
+  assert.deepEqual(h.audio.getState().queue, matches);
+  p.clearLibrarySearch();
+  assert.equal(p.data.pickerCount, 786);
+  p.closeOverlay();
+  assert.equal(p.data.currentSong.id, match.id);
+  h.cleanup();
+});
+
+test('my favorites is a single ordered queue across legacy audio and paired SSS, with live removals', () => {
+  const h = host(), p = h.page;
+  const original = SONGS[0].id, another = SONGS[1].id, sss = 'sss-0lS9btv3GVk';
+  p.openPicker(event({ picker: 'favorites' }));
+  assert.equal(p.data.pickerCount, 0);
+  for (const id of [sss, original, another]) p.toggleFavorite(event({ id }));
+  assert.deepEqual(plain(p.data.pickerRows.map(item => item.id)), [sss, original, another]);
+  assert.deepEqual(plain(p.data.pickerRows.map(item => [item.audio, item.video])), [[true, true], [true, false], [true, false]]);
+  p.playFromPicker(event({ id: sss, kind: 'video' }));
+  assert.equal(p.data.mediaKind, 'video');
+  p.nextSong();
+  assert.equal(p.data.currentSong.id, original);
+  assert.equal(p.data.mediaKind, 'audio');
+  assert.equal(p.data.album, 'original');
+  p.previousSong();
+  assert.equal(p.data.currentSong.id, sss);
+  assert.equal(p.data.album, 'sss-audio');
+  p.openPicker(event({ picker: 'favorites' }));
+  p.toggleFavorite(event({ id: original }));
+  assert.deepEqual(plain(p.data.pickerRows.map(item => item.id)), [sss, another]);
+  assert.deepEqual(h.audio.getState().queue, [sss, another]);
+  p.closePicker(); p.nextSong();
+  assert.equal(p.data.currentSong.id, another);
   h.cleanup();
 });

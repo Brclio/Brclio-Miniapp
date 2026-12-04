@@ -1,0 +1,132 @@
+// The native snapshot is the allowlist. Live feed changes cannot introduce new proxy targets.
+import catalog from '../miniprogram/data/sss-snapshot.js';
+
+const files = new Map();
+for (const [id, , , , , audio, video] of catalog) {
+  for (const [kind, item] of [['audio', audio], ['video', video]]) {
+    if (!item) continue;
+    const [url, format] = item;
+    if (kind === 'audio' ? !['webm', 'm4a'].includes(format) : format !== 'mp4') continue;
+    const type = format === 'm4a' ? 'audio/mp4' : kind + '/' + format;
+    files.set('/api/nursery/media/' + id + '/' + kind + '.' + format, { url, type });
+  }
+}
+
+function errorResponse(request, status, message, headers = {}) {
+  const options = { status, headers: { 'Cache-Control': 'no-store', ...headers } };
+  return request.method === 'HEAD' ? new Response(null, options) : Response.json({ error: message }, options);
+}
+
+function interval(range, size) {
+  if (!range || (!range[1] && !range[2])) return null;
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(size - 1, Number(range[2])) : size - 1;
+  return start <= end && start < size ? { start, end } : null;
+}
+
+function byteCount(value) {
+  if (!value || !/^\d+$/.test(value)) return null;
+  const size = Number(value);
+  return Number.isSafeInteger(size) ? size : null;
+}
+
+// Drop the prefix incrementally, stop reading as soon as the requested bytes are delivered,
+// and propagate a client disconnect even while an ignored Range is still skipping its prefix.
+function streamInterval(body, skip, remaining) {
+  const reader = body.getReader();
+  const length = remaining;
+  const slice = new ReadableStream({
+    async pull(controller) {
+      while (remaining > 0) {
+        const { done, value } = await reader.read();
+        if (done) throw new Error('Incomplete upstream media');
+        const start = Math.min(skip, value.byteLength);
+        skip -= start;
+        if (start === value.byteLength) continue;
+        const count = Math.min(remaining, value.byteLength - start);
+        controller.enqueue(value.subarray(start, start + count));
+        remaining -= count;
+        if (remaining === 0) {
+          controller.close();
+          reader.cancel().catch(() => {});
+        }
+        return;
+      }
+    },
+    cancel(reason) { return reader.cancel(reason); }
+  });
+  if (typeof FixedLengthStream === 'undefined') return slice;
+  // workerd derives Content-Length from the body for GET responses.
+  const fixed = new FixedLengthStream(length);
+  slice.pipeTo(fixed.writable).catch(() => {});
+  return fixed.readable;
+}
+
+export async function nurseryMedia(request, path) {
+  const file = files.get(path);
+  if (!file) return errorResponse(request, 404, 'not_found');
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return errorResponse(request, 405, 'method_not_allowed', { Allow: 'GET, HEAD' });
+  }
+
+  const raw = request.headers.get('Range');
+  const range = raw === null ? null : /^bytes=(\d*)-(\d*)$/i.exec(raw.trim());
+  // A malformed range still gets the accurate object size in its 416 response.
+  const method = raw !== null && (!range || (!range[1] && !range[2])) ? 'HEAD' : request.method;
+  const headers = { 'Accept-Encoding': 'identity' };
+  if (range && method === 'GET') headers.Range = 'bytes=' + range[1] + '-' + range[2];
+  let upstream;
+  try {
+    upstream = await fetch(file.url, { method, headers, redirect: 'manual', signal: request.signal });
+    let sizeProbe = false;
+    if (method === 'HEAD' && upstream.status === 200 && byteCount(upstream.headers.get('Content-Length')) === null) {
+      // These hosts may omit the representation length on HEAD but provide it on GET.
+      await upstream.body?.cancel();
+      upstream = await fetch(file.url, { method: 'GET', headers: { ...headers, Range: 'bytes=0-0' }, redirect: 'manual', signal: request.signal });
+      sizeProbe = true;
+    }
+    const contentRange = upstream.headers.get('Content-Range') || '';
+    const partial = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(contentRange);
+    const unsatisfied = /^bytes \*\/(\d+)$/i.exec(contentRange);
+    const length = byteCount(upstream.headers.get('Content-Length'));
+    if (upstream.status === 416 && range && unsatisfied && !interval(range, Number(unsatisfied[1]))) {
+      await upstream.body?.cancel();
+      return errorResponse(request, 416, 'range_not_satisfiable', { 'Content-Range': 'bytes */' + unsatisfied[1], 'Accept-Ranges': 'bytes' });
+    }
+    if (upstream.status !== 200 && !(upstream.status === 206 && (range || sizeProbe) && partial)) throw new Error('unexpected status');
+    if (sizeProbe && upstream.status === 206 && (partial[1] !== '0' || partial[2] !== '0')) throw new Error('invalid size probe');
+    const type = (upstream.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    const encoding = (upstream.headers.get('Content-Encoding') || 'identity').toLowerCase();
+    if (encoding !== 'identity' || (type !== file.type && type !== 'application/octet-stream')) throw new Error('invalid media representation');
+
+    const size = upstream.status === 206 ? byteCount(partial[3]) : length;
+    const responseHeaders = { 'Content-Type': file.type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+    let body = upstream.body;
+    if (method === 'HEAD') {
+      await body?.cancel();
+      body = null;
+    }
+    if (raw === null) {
+      if (size !== null) responseHeaders['Content-Length'] = String(size);
+      return new Response(body, { headers: responseHeaders });
+    }
+    if (size === null) throw new Error('missing media size');
+    const wanted = interval(range, size);
+    if (!wanted) {
+      await body?.cancel();
+      return errorResponse(request, 416, 'range_not_satisfiable', { 'Content-Range': 'bytes */' + size, 'Accept-Ranges': 'bytes' });
+    }
+    const count = wanted.end - wanted.start + 1;
+    if (upstream.status === 206 && !sizeProbe && (Number(partial[1]) !== wanted.start || Number(partial[2]) !== wanted.end || (length !== null && length !== count))) {
+      throw new Error('mismatched upstream range');
+    }
+    responseHeaders['Content-Range'] = 'bytes ' + wanted.start + '-' + wanted.end + '/' + size;
+    responseHeaders['Content-Length'] = String(count);
+    if (request.method === 'HEAD') body = null;
+    else body = streamInterval(body, upstream.status === 206 ? 0 : wanted.start, count);
+    return new Response(body, { status: 206, headers: responseHeaders });
+  } catch {
+    await upstream?.body?.cancel().catch(() => {});
+    return errorResponse(request, 502, 'nursery_media_unavailable');
+  }
+}

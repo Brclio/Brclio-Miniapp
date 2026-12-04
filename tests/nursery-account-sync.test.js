@@ -54,7 +54,7 @@ async function host(options = {}) {
   const configuration = { wx, account, now: () => BASE, setTimeout: () => ++timer, clearTimeout() {} };
   const sync = createAccountSync(configuration);
   await sync.activate();
-  const audio = createNurseryAudio({ wx, sync, now: () => BASE, setTimeout: () => ++timer, clearTimeout() {} });
+  const audio = createNurseryAudio({ wx, sync, library: options.library, now: () => BASE, setTimeout: () => ++timer, clearTimeout() {} });
   return { values, sync, audio, manager, sources, fire, server, servers, configuration,
     get pauses() { return pauses; },
     setUser(id) { user = id ? { id } : null; accounts.forEach(fn => fn()); },
@@ -156,4 +156,27 @@ test('a failed favorite write remains visible and reported while unrelated local
   assert.deepEqual(new Set(h.server().entries[FAVORITES_KEY].value.favorites), new Set([SONGS[0].id, SONGS[1].id]));
   assert.equal(h.audio.getState().storageNotice, '');
   h.close();
+});
+
+
+test('SSS favorites round-trip with the released sync format and are shared by audio and video', async () => {
+  const { toStoredFavorite, fromStoredFavorite } = require('../miniprogram/lib/nursery-id');
+  for (const id of ['sss-AAAAAAAAAAA', 'sss-___________', 'sss-0lS9btv3GVk', 'sss-cFwWLLbHC1g']) {
+    assert.match(toStoredFavorite(id), /^\d{20}$/);
+    assert.equal(fromStoredFavorite(toStoredFavorite(id)), id);
+  }
+  const song = { id: 'sss-0lS9btv3GVk', url: 'https://example.test/apples.webm' };
+  const library = { getSong: id => id === song.id ? song : null, listSongs: () => [song] };
+  const h = await host({ library, user: 'account-a' });
+  h.audio.toggleFavorite(song.id); await h.sync.flush();
+  const stored = h.server().entries[FAVORITES_KEY].value;
+  assert.deepEqual(stored.favorites, [toStoredFavorite(song.id)]);
+  // A released client retains unknown numeric IDs while editing its original album.
+  const old = await host({ library: { getSong: () => null }, user: 'account-a', servers: h.servers });
+  old.audio.toggleFavorite(SONGS[0].id); await old.sync.flush();
+  await h.audio.onPageShow();
+  assert.deepEqual(new Set(h.audio.getState().favorites), new Set([song.id, SONGS[0].id]));
+  h.audio.toggleFavorite(song.id); await h.sync.flush();
+  assert.deepEqual(h.server().entries[FAVORITES_KEY].value.favorites, [SONGS[0].id]);
+  old.close(); h.close();
 });
