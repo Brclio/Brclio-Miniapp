@@ -290,6 +290,9 @@ def prepare_sss(archive, ids):
                  'RlG-QEwnLD8', 'frDB0McZYmc', '3PcmHSPVlKY', '_K_7yDfi5og',
                  'QZC5x0_EXYM', 'XaJSlYMFHyQ', 'e-N0De24Hms', 'VNzRAjbs204',
                  'OacrlJurTNg', '3kDsNuPpK_g', 'dVkPWDixDhs', 'dRYSYAnQTuA'}
+    # These complete classroom recordings have reviewed song and spoken cues.
+    classroom_edits = {'FejjRyuOcYw', 'nrrA9j51tQ0'}
+    confirmed.update(classroom_edits)
     confirmed.update(PROMOTIONAL_OUTRO)
     singles = archive / '网易云音乐发布材料/431首歌曲与歌词填写清单.csv'
     if singles.is_file():
@@ -332,7 +335,7 @@ def prepare_sss(archive, ids):
         else:
             rows = [line for line in local if is_lyric(line[2])]
         edits = OVERRIDES / (id + '.json')
-        if edits.is_file():
+        if id in classroom_edits or edits.is_file():
             rows = json.loads(edits.read_text())
         additions = OVERRIDES / (id + '.additional.json')
         if additions.is_file():
@@ -341,7 +344,7 @@ def prepare_sss(archive, ids):
             for a, b, e, z in json.loads(additions.read_text()):
                 if all(b <= start or end <= a for start, end, *_ in rows):
                     rows.append((a, b, e, z))
-        if id in {'cFwWLLbHC1g', 'BIxxw06YhlE', 'frDB0McZYmc', 'RlG-QEwnLD8',
+        if id in classroom_edits or id in {'cFwWLLbHC1g', 'BIxxw06YhlE', 'frDB0McZYmc', 'RlG-QEwnLD8',
                   'BcxMAA32nbM', 'H5uQuQ06SVM', 'mOZiy3EnH8Y', 'dVkPWDixDhs', 'dRYSYAnQTuA'}:
             # These complete tracks were timed and translated for this performance.
             rows = [row for row in rows if is_lyric(row[2])]
@@ -370,8 +373,7 @@ def prepare_sss(archive, ids):
         long_gap = (lines[0][0] > max(40000, duration * 0.16)
                     or duration - lines[-1][1] > max(30000, min(120000, duration * 0.16))
                     or any(b[0] - a[1] > gap_limit for a, b in pairwise(lines)))
-        if id not in confirmed and (long_gap or id in {'FejjRyuOcYw', 'nrrA9j51tQ0'}
-                                    or (id in flagged and (not published or id == '7jS9ObvOrZQ'))):
+        if id not in confirmed and (long_gap or (id in flagged and (not published or id == '7jS9ObvOrZQ'))):
             partial.add(id)
     print(f'{len(tracks)} SSS works, {used_publisher} with publisher English, {len(partial)} partial')
     return tracks, partial

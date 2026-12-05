@@ -40,11 +40,36 @@ test('both puppet performances preserve the same sixteen responses and their ins
   }
   assert.equal(api.activeLyricIndex(regular.lines, 60), -1);
   assert.equal(api.activeLyricIndex(fast.lines, 30), -1);
+});
+
+test('classroom captions follow the six-child countdown, action changes and overlapping calls', async () => {
+  const api = playerLyrics();
   const counting = await api.loadLyrics({ id: 'sss-FejjRyuOcYw' });
   const walking = await api.loadLyrics({ id: 'sss-nrrA9j51tQ0' });
-  assert.ok(counting.partial && walking.partial);
+  assert.equal(counting.partial, false);
+  assert.equal(walking.partial, false);
+  for (const [recording, seconds, english, chinese] of [
+    [counting, 8.5, /one fell out/i, /掉下/],
+    [counting, 11.6, /^six!/i, /六/],
+    [counting, 70, /two in the bed/i, /两|二/],
+    [counting, 79.7, /one fell out/i, /掉下/],
+    [counting, 104.5, /good job/i, /好/],
+    [walking, 68, /tiptoe/i, /踮/],
+    [walking, 86, /swimming/i, /游/],
+    [walking, 100.5, /ready to go fast\?.*wake up!\s*wake up!/i, /加速.*醒醒！醒醒！/],
+    [walking, 120, /tired/i, /累/],
+    [walking, 121.8, /good job/i, /好/]
+  ]) {
+    const cue = recording.lines[api.activeLyricIndex(recording.lines, seconds)];
+    assert.ok(cue, 'Missing active caption at ' + seconds);
+    assert.match(cue.en, english);
+    assert.match(cue.zh, chinese);
+  }
   assert.equal(counting.lines.at(-1).en, 'Good job!');
   assert.equal(walking.lines.at(-1).en, 'Good job!');
+  assert.equal(api.activeLyricIndex(counting.lines, 107), -1);
+  assert.equal(api.activeLyricIndex(walking.lines, 39), -1);
+  assert.equal(api.activeLyricIndex(walking.lines, 125), -1);
 });
 
 test('all original recordings have local timed lyrics including the bilingual songs', async () => {
@@ -123,7 +148,7 @@ test('the four offline lyric packages contain exactly the 431 current singles', 
   const shipped = packages.flatMap(pkg => Object.keys(pkg.tracks)).sort();
   assert.equal(shipped.length, 431);
   assert.deepEqual(shipped, snapshot.map(row => row[0]).sort());
-  assert.deepEqual(packages.flatMap(pkg => pkg.partial).sort(), ['FejjRyuOcYw', 'nrrA9j51tQ0']);
+  assert.deepEqual(packages.flatMap(pkg => pkg.partial), []);
   for (const retired of ['cFwWLLbHC1g', '0m73sAV-I2c', '_K_7yDfi5og']) {
     assert.equal((await api.loadLyrics({ id: 'sss-' + retired })).lines.length, 0);
   }
