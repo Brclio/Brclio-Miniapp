@@ -2,6 +2,12 @@
 
 2026-10-24：`0.1.5` 加入登录后的儿歌收藏同步，以及账号密码登录后的微信一键绑定；新旧客户端同步能力保持兼容。发布版 `npm run build`、`npm test`（481/481）和 `npm run check:release` 均通过。GitHub、Pages、线上联调与微信开发版上传结果见 [SONG_SYNC_RELEASE.md](SONG_SYNC_RELEASE.md)，微信审核及正式发布分别记录。
 
+## 0.1.25 视频切回音频与单击切歌（2026-12-06）
+
+同一首 Super Simple Songs 从视频切回「听音频」时，微信后台音频管理器直接从视频当前进度播放独立 M4A。音轨从同作品的兼容视频无损提取，索引放在文件头。再次切回时，如果原生管理器仍持有这首歌的 M4A，就在已加载的音源上定位并继续播放。遇到错误或原生时钟持续不动时，播放器会从同一进度尝试原音源。列表切歌时也会忽略上一首迟到的回调，加载期间可以取消播放。
+
+音轨由 `scripts/prepare-nursery-handoff-audio.py` 生成。它核对视频 SHA-256、音频包和时间戳，将 431 个 M4A 切成 1 MiB 分段，并生成 `web/nursery-soundtrack-sizes.json`。媒体发布目录为 `artifacts/nursery-handoff-audio-v1/edge`，对应 Pages 媒体分支 `nursery-soundtracks-v1`。微信从 `pocket.bornforthis.cn/nursery-soundtracks/v1/<work_id>.m4a` 请求音轨，服务只读取所需字节区间涉及的分段。
+
 ## 0.1.24 课堂版同步歌词（2026-12-05）
 
 《Ten in the Bed (with six!)》收录 45 条同步歌词和口令，《Walking, Walking》收录 42 条。音频和视频共用校准后的时间轴，支持中文、中英对照和纯英文。两首均已补齐原有缺段，包括倒数到两人的唱段、第二轮游泳和加速前的课堂跟喊。[已核对的录音时间轴](https://github.com/Brclio/Brclio/releases/tag/v0.2.27)

@@ -16,28 +16,43 @@ const plain = value => JSON.parse(JSON.stringify(value));
 function host(options = {}) {
   let definition, source = '', now = 0, nextTimer = 0, audioCreations = 0;
   const bindings = new Map(), tasks = new Map(), sources = [], calls = [], sheets = [], toasts = [], scrolls = [];
+  const pendingPauses = [];
   const storage = new Map(options.saved ? [[STORAGE_KEY, options.saved]] : []);
   const manager = {
-    currentTime: 0, duration: 0,
-    play() { calls.push('play'); emit('Play'); },
-    pause() { calls.push('pause'); emit('Pause'); },
+    currentTime: 0, duration: 0, paused: true,
+    play() { calls.push('play'); this.paused = false; emit('Play'); },
+    pause() {
+      calls.push('pause');
+      this.paused = true;
+      if (options.deferPause) pendingPauses.push(bindings.get('Pause'));
+      else emit('Pause');
+    },
     stop() { calls.push('stop'); emit('Stop'); },
     seek(position) { calls.push(['seek', position]); this.currentTime = position; emit('Seeked'); }
   };
   Object.defineProperty(manager, 'src', {
     get() { return source; },
-    set(value) { source = value; sources.push(value); manager.currentTime = manager.startTime || 0; }
+    set(value) {
+      // The manager may also report a pause while replacing its own decoder.
+      // In that case the notification can reach the listener for the new src.
+      if (options.deferPause && source && source !== value) pendingPauses.push(() => emit('Pause'));
+      source = value; sources.push(value); manager.currentTime = manager.startTime || 0;
+      if (options.sourceAutoplays === true) { manager.paused = false; emit('Play'); }
+      if (options.sourceAutoplays === false) manager.paused = true;
+    }
   });
   for (const name of ['Play', 'Pause', 'Stop', 'Waiting', 'Canplay', 'TimeUpdate', 'Seeked', 'Ended', 'Error', 'Next', 'Prev']) {
     manager['on' + name] = callback => bindings.set(name, callback);
     manager['off' + name] = callback => { if (bindings.get(name) === callback) bindings.delete(name); };
   }
   function emit(name, value) { if (bindings.has(name)) bindings.get(name)(value); }
+  const nextTicks = [];
   const api = {
     getBackgroundAudioManager() { audioCreations++; return manager; },
     getStorageSync(key) { if (options.failStorageReads) throw new Error('storage unavailable'); return storage.get(key); },
     setStorageSync(key, value) { if (options.failStorageWrites) throw new Error('storage full'); storage.set(key, value); },
     createVideoContext(id) { return { play() { calls.push(['video-play', id]); }, pause() { calls.push(['video-pause', id]); }, seek(t) { calls.push(['video-seek', id, t]); } }; },
+    nextTick(callback) { if (options.deferRender) nextTicks.push(callback); else callback(); },
     showShareMenu() {}, showActionSheet: value => sheets.push(value),
     showToast: value => toasts.push(value), pageScrollTo: value => scrolls.push(value)
   };
@@ -56,13 +71,22 @@ function host(options = {}) {
       return require(path.resolve(pagePath, id));
     }
   });
-  const updates = [];
+  const updates = [], renderCallbacks = [];
   const page = { ...definition, data: structuredClone(definition.data),
-    setData(value) { updates.push(value); Object.assign(this.data, value); }
+    setData(value, rendered) {
+      updates.push(value);
+      Object.assign(this.data, value);
+      if (!rendered) return;
+      if (options.deferRender) renderCallbacks.push(rendered);
+      else rendered();
+    }
   };
   page.onLoad(options.query || {}); page.onShow();
   return { page, audio, manager, sources, calls, sheets, toasts, scrolls, updates, tasks, emit,
+    flushLogicTick() { for (const callback of nextTicks.splice(0)) callback(); },
+    render() { for (const callback of renderCallbacks.splice(0)) callback(); },
     get audioCreations() { return audioCreations; },
+    deliverPauses() { for (const callback of pendingPauses.splice(0)) callback(); },
     play(id) { page.playSong(event({ id })); emit('Play'); },
     advance(milliseconds) {
       const deadline = now + milliseconds;
@@ -217,6 +241,58 @@ test('tapping a playing or loading row pauses it; resume keeps the native source
   h.cleanup();
 });
 
+test('one tap on an SSS row, next or previous starts the target despite a delayed native pause', () => {
+  const h = host({ deferPause: true, sourceAutoplays: true });
+  const p = h.page;
+  p.switchAlbum(event({ album: 'sss-audio' }));
+  const [first, second, third] = p.data.songs;
+  p.playSong(event({ id: first.id }));
+  for (const [target, tap] of [
+    [second, () => p.playSong(event({ id: second.id }))],
+    [third, () => p.nextSong()],
+    [second, () => p.previousSong()]
+  ]) {
+    tap();
+    h.deliverPauses();
+    h.manager.currentTime = 0.5;
+    h.emit('TimeUpdate');
+    assert.equal(p.data.currentSong.id, target.id);
+    assert.equal(p.data.isPlaying, true);
+    assert.equal(p.data.currentTime, 0.5);
+    assert.equal(h.sources.at(-1), p.data.currentSong.audio.url);
+  }
+  h.cleanup();
+});
+
+test('a rapid SSS selection starts the final song on canplay and respects a subsequent pause during loading', () => {
+  const h = host({ deferPause: true, sourceAutoplays: false });
+  const p = h.page;
+  p.switchAlbum(event({ album: 'sss-audio' }));
+  const [first, second, third] = p.data.songs;
+  p.playSong(event({ id: first.id }));
+  p.playSong(event({ id: second.id }));
+  p.playSong(event({ id: third.id }));
+  h.deliverPauses();
+  h.emit('Canplay');
+  assert.equal(p.data.currentSong.id, third.id);
+  assert.equal(h.sources.at(-1), p.data.currentSong.audio.url);
+  assert.equal(h.manager.paused, false);
+  h.manager.currentTime = 1;
+  h.emit('TimeUpdate');
+  assert.equal(p.data.isPlaying, true);
+
+  p.previousSong();
+  assert.equal(p.data.currentSong.id, second.id);
+  p.togglePlayback();
+  h.deliverPauses();
+  h.emit('Canplay');
+  h.advance(10000);
+  assert.equal(h.manager.paused, true);
+  assert.equal(p.data.status, 'paused');
+  assert.equal(h.sources.at(-1), p.data.currentSong.audio.url);
+  h.cleanup();
+});
+
 test('progress updates cannot pull the slider away from an active drag and release seeks once', () => {
   const h = host(), p = h.page;
   h.play(SONGS[0].id);
@@ -241,9 +317,13 @@ test('changing songs during a slider drag drops the old preview instead of showi
   assert.equal(p.data.currentSong.id, SONGS[1].id);
   assert.equal(p.data.currentTime, 0);
   assert.equal(p.data.currentTimeText, '00:00');
+  p.previewSeek(input(121));
+  assert.equal(p.data.currentTime, 0, 'the interrupted gesture may still deliver a changing event');
   p.seekSong(input(120));
   assert.equal(h.audio.getState().currentTime, 0, 'a late release from the old song must not seek the new song');
   assert.equal(h.calls.filter(call => Array.isArray(call) && call[0] === 'seek').length, 0);
+  p.beginSeek(); p.previewSeek(input(15)); p.seekSong(input(15));
+  assert.equal(h.audio.getState().currentTime, 15);
   h.cleanup();
 });
 
@@ -396,6 +476,88 @@ test('a shared video opens in its own album and waits for the listener', () => {
   assert.equal(h.sources.length, 0);
   h.page.togglePlayback();
   assert.equal(h.page.data.videoNodes[0].url, 'https://media.bornforthis.cn/originals/BcxMAA32nbM/video.mp4');
+  h.cleanup();
+});
+
+test('a single video selection plays the latest rendered node and honors pause or hide before rendering', () => {
+  const h = host({ query: { album: 'sss-video' }, deferRender: true }), p = h.page;
+  const videosPlayed = () => h.calls.filter(call => call[0] === 'video-play');
+  p.playSong(event({ id: p.data.songs[0].id }));
+  p.playSong(event({ id: p.data.songs[1].id }));
+  const current = p.data.videoNodes[0];
+  h.flushLogicTick();
+  assert.deepEqual(videosPlayed(), [], 'await the native component render before issuing play');
+  h.render();
+  assert.deepEqual(videosPlayed(), [['video-play', 'song-video-' + current.token]]);
+  p.playSong(event({ id: p.data.songs[2].id }));
+  p.togglePlayback();
+  h.render();
+  assert.equal(videosPlayed().length, 1);
+  p.togglePlayback();
+  p.playSong(event({ id: p.data.songs[3].id }));
+  const beforeHide = videosPlayed().length;
+  p.onHide();
+  h.render();
+  assert.equal(videosPlayed().length, beforeHide);
+  p.onShow(); p.togglePlayback(); h.render();
+  assert.deepEqual(videosPlayed().at(-1), ['video-play', 'song-video-' + p.data.videoNodes[0].token]);
+  h.cleanup();
+});
+
+test('a seek before the native video mounts runs on the selected element when it is ready', () => {
+  const h = host({ query: { album: 'sss-video' }, deferRender: true }), p = h.page;
+  p.playSong(event({ id: p.data.songs[0].id }));
+  p.seekSong(input(4));
+  p.seekSong(input(9));
+  const seeks = () => h.calls.filter(call => call[0] === 'video-seek');
+  const current = p.data.videoNodes[0];
+  assert.deepEqual(seeks(), []);
+  h.render();
+  assert.deepEqual(seeks(), [['video-seek', 'song-video-' + current.token, 9]]);
+  h.cleanup();
+});
+
+test('hiding and reopening an unplayed shared video preserves the selection without loading it', () => {
+  const h = host({ query: { album: 'sss-video', song: 'sss-BcxMAA32nbM' } }), p = h.page;
+  p.onHide(); p.onShow();
+  assert.equal(p.data.status, 'idle');
+  assert.equal(p.data.videoNodes.length, 0);
+  p.onUnload();
+  assert.equal(h.audio.getState().status, 'idle');
+  h.audio.dispose();
+});
+
+test('an audio drag released after switching to the same work’s video preserves its playback time', () => {
+  const id = 'sss-0lS9btv3GVk', h = host({ query: { song: id } }), p = h.page;
+  h.play(id); h.manager.currentTime = 12; h.emit('TimeUpdate');
+  p.previewSeek(input(75)); p.switchMedium(); p.seekSong(input(75));
+  assert.equal(p.data.mediaKind, 'video');
+  assert.equal(h.audio.getState().currentTime, 12);
+  h.cleanup();
+});
+
+test('a drag interrupted by leaving the page gives the slider back to the playing clock', () => {
+  const h = host(), p = h.page;
+  h.play(SONGS[0].id);
+  p.previewSeek(input(75));
+  p.onHide(); h.manager.currentTime = 13; h.emit('TimeUpdate'); p.onShow();
+  assert.equal(p.data.currentTime, 13);
+  p.seekSong(input(75));
+  assert.equal(p.data.currentTime, 13);
+  h.cleanup();
+});
+
+test('a loading row shows the pause action throughout buffering', () => {
+  const h = host(), p = h.page, id = p.data.songs[0].id;
+  p.playSong(event({ id }));
+  assert.equal(p.data.isLoading, true);
+  assert.equal(p.data.songs[0].canPause, true);
+  p.playSong(event({ id }));
+  assert.equal(p.data.status, 'paused');
+  assert.equal(p.data.songs[0].canPause, false);
+  const template = fs.readFileSync(path.join(pagePath, 'index.wxml'), 'utf8');
+  assert.match(template, /aria-label="{{item.canPause \? '暂停' : '播放'}}{{item.title}}"/);
+  assert.match(template, /<view wx:if="{{item.canPause}}" class="small-pause"/);
   h.cleanup();
 });
 

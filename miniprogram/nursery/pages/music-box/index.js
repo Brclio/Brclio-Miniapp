@@ -90,17 +90,20 @@ Page({
       });
     }
     this._unsubscribe = this._audio.subscribe(next => this.applyAudioState(next));
-    this._detachVideo = this._audio.attachVideoDriver({
+    this._videoDriver = {
       play: token => {
-        const perform = () => {
-          if (!this._alive || !this.data.videoNodes.some(node => node.token === token) || this.data.status === 'paused') return;
-          this.videoContext(token).play();
-        };
-        if (wx.nextTick) wx.nextTick(perform); else perform();
+        this._pendingVideoPlay = token;
+        this.flushVideoCommands(token);
       },
-      pause: token => { if (this._alive && wx.createVideoContext) this.videoContext(token).pause(); },
-      seek: (seconds, token) => { if (this._alive && wx.createVideoContext) this.videoContext(token).seek(seconds); }
-    });
+      pause: token => {
+        if (this._pendingVideoPlay === token) this._pendingVideoPlay = null;
+        if (this._alive && token === this._renderedVideoToken) this.videoContext(token).pause();
+      },
+      seek: (seconds, token) => {
+        this._pendingVideoSeek = { seconds, token };
+        this.flushVideoCommands(token);
+      }
+    };
     if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
   },
   refreshLibrary(event) {
@@ -125,6 +128,8 @@ Page({
   },
   onShow() {
     if (this._audio) {
+      this._visible = true;
+      if (!this._detachVideo) this._detachVideo = this._audio.attachVideoDriver(this._videoDriver);
       this.applyAudioState(this._audio.getState());
       this._audio.onPageShow();
     }
@@ -139,13 +144,15 @@ Page({
     });
   },
   onHide() {
-    if (this._audio && (this.data.mediaKind === 'video' || this.data.foregroundAudio)) this._audio.pause();
+    if (this._visible === false) return;
+    this.cancelSeekPreview();
+    this._visible = false;
+    if (this._detachVideo) { this._detachVideo(); this._detachVideo = null; }
     if (this._audio) this._audio.onPageHide();
   },
   onUnload() {
     this.onHide();
     if (this._playerObserver) this._playerObserver.disconnect();
-    if (this._detachVideo) this._detachVideo();
     this._alive = false;
     if (this._unsubscribe) this._unsubscribe();
   },
@@ -155,12 +162,24 @@ Page({
     if (compact !== this.data.compact) this.setData({ compact });
   },
   videoContext(token) { return wx.createVideoContext('song-video-' + token, this); },
+  flushVideoCommands(token) {
+    if (token !== this._renderedVideoToken || !this._alive || !this._visible) return;
+    if (this._pendingVideoSeek && this._pendingVideoSeek.token === token) {
+      const { seconds } = this._pendingVideoSeek;
+      this._pendingVideoSeek = null;
+      this.videoContext(token).seek(seconds);
+    }
+    if (this._pendingVideoPlay === token && this.data.status === 'loading') {
+      this._pendingVideoPlay = null;
+      this.videoContext(token).play();
+    }
+  },
   onVideoEvent(event) { this._audio.videoEvent(Number(event.currentTarget.dataset.token), event.type, event.detail || {}); },
   applyAudioState(state) {
-    if (!this._alive) return;
+    if (!this._alive || this._visible === false) return;
     this._state = state;
     const song = state.currentSong || firstSong;
-    if (this.data.currentSong.id !== song.id || this.data.mediaKind !== state.mediaKind) this._seeking = false;
+    if (this.data.currentSong.id !== song.id || this.data.mediaKind !== state.mediaKind) this.cancelSeekPreview();
     const duration = state.duration || song.duration || 0;
     const playing = state.status === 'playing', loading = state.status === 'loading';
     const time = this._seeking ? this.data.currentTime : state.currentTime;
@@ -190,10 +209,16 @@ Page({
       }
     } else if (this.data.videoNodes.length) patch.videoNodes = [];
     if (this.data.favorites.join() !== state.favorites.join()) patch.favorites = state.favorites;
-    this.setData(patch);
+    if (patch.videoNodes) this._renderedVideoToken = null;
+    const mounting = patch.videoNodes && patch.videoNodes[0];
+    this.setData(patch, mounting ? () => {
+      if (!this._alive || !this.data.videoNodes.some(node => node.token === mounting.token)) return;
+      this._renderedVideoToken = mounting.token;
+      this.flushVideoCommands(mounting.token);
+    } : undefined);
     if (this._lyricSong !== song.id) this.readLyrics(song);
     else this.syncLyrics(time);
-    const signature = [song.id, mediaKind, playing, state.favorites.join(',')].join('|');
+    const signature = [song.id, mediaKind, playing, loading, state.favorites.join(',')].join('|');
     if (this._listSignature !== signature) {
       this._listSignature = signature;
       this.updateList();
@@ -303,7 +328,7 @@ Page({
     this._audio.seek(Number(event.currentTarget.dataset.start));
   },
   updateList() {
-    const { album, scene, favorites, query, currentSong, isPlaying, mediaKind } = this.data;
+    const { album, scene, favorites, query, currentSong, isPlaying, isLoading, mediaKind } = this.data;
     const search = query.trim().toLowerCase(), saved = new Set(favorites);
     const matches = listSongs(album).filter(song => {
       const inScene = scene === 'all' || (scene === 'favorites' ? saved.has(song.id) : song.scene === scene);
@@ -315,7 +340,8 @@ Page({
     const songs = matches.slice(offset, offset + PAGE_SIZE).map(song => {
       const selected = currentSong.id === song.id && (album === 'sss-video') === (mediaKind === 'video');
       return { id: song.id, title: titleFor(song), cover: song.cover, sceneLabel: song.category || (song.scene === 'sleep' ? '睡前轻听' : '蹦跳儿歌'),
-        durationText: song.duration ? clock(song.duration) : '', favorite: saved.has(song.id), selected, playing: selected && isPlaying };
+        durationText: song.duration ? clock(song.duration) : '', favorite: saved.has(song.id), selected,
+        playing: selected && isPlaying, canPause: selected && (isPlaying || isLoading) };
     });
     this._visibleIds = matches.map(song => song.id);
     this.setData({ songs, pages, pageNumber, resultCount: matches.length, listTitle: ALBUMS.find(item => item.id === album).title,
@@ -466,21 +492,23 @@ Page({
     const id = event.currentTarget.dataset.id || this.data.currentSong.id;
     this._audio.toggleFavorite(id);
   },
+  beginSeek() { this._discardSeekRelease = false; },
+  cancelSeekPreview() {
+    if (this._seeking) {
+      this._seeking = false;
+      this._discardSeekRelease = true;
+    }
+  },
   previewSeek(event) {
+    if (this._discardSeekRelease) return;
     this._seeking = true;
-    this._seekSongId = this.data.currentSong.id;
     this.setData({ currentTime: event.detail.value, currentTimeText: clock(event.detail.value) });
     this.syncLyrics(event.detail.value);
   },
   seekSong(event) {
     this._seeking = false;
-    if (this._seekSongId && this._seekSongId !== this.data.currentSong.id) {
-      this._seekSongId = null;
-      this.applyAudioState(this._audio.getState());
-      return;
-    }
-    this._seekSongId = null;
-    this._audio.seek(event.detail.value);
+    if (!this._discardSeekRelease) this._audio.seek(event.detail.value);
+    this._discardSeekRelease = false;
     this.applyAudioState(this._audio.getState());
   },
   chooseSleepTimer() {

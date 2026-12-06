@@ -8,6 +8,7 @@ import { createNurseryHls } from './nursery-hls.mjs';
 import hlsFiles from './nursery-hls-files.json' with { type: 'json' };
 import { createNurseryCompatibleMedia } from './nursery-faststart.mjs';
 import { nurseryMedia, nurseryOrigin, validNurseryTracks } from './nursery-media.mjs';
+import { nurserySoundtrack } from './nursery-soundtracks.mjs';
 
 const nurseryCompatibleMedia = createNurseryCompatibleMedia(compatibleFiles);
 const nurseryHls = createNurseryHls(hlsFiles);
@@ -61,6 +62,7 @@ const firstsightAssets = new Set(firstsightAssetPaths);
 return {
   async fetch(request, env) {
     const path = new URL(request.url).pathname;
+    if (path.startsWith('/nursery-soundtracks/v1/')) return nurserySoundtrack(request, path);
     if (path.startsWith('/api/nursery/compatible/')) {
       return path.endsWith('/video.mp4') ? nurseryCompatibleMedia(request, path) : nurseryHls(request, path);
     }

@@ -29,8 +29,11 @@ function host(settings) {
     get() { return source; },
     set(value) {
       assert.ok(this.title, 'native metadata must be assigned before the auto-playing src');
+      if (opts.rejectSource && opts.rejectSource(value)) throw new Error('native source was not replaced');
+      const sameSource = source === value;
       source = value; calls.sources.push(value);
       if (opts.sourceThrows) throw new Error('native source rejected');
+      if (opts.ignoreSameSource && sameSource) return;
       this.currentTime = resetsSeek() ? 0 : this.startTime || 0;
     }
   });
@@ -142,6 +145,50 @@ test('selecting another song pauses old audio and ignores old-source callbacks',
   h.audio.dispose();
 });
 
+test('queued native events from a previous song cannot stop, skip or replace the current track', () => {
+  const h = host();
+  h.audio.play('a');
+  h.fire('Play');
+  const queued = ['Play', 'Stop', 'Ended', 'Error'].map(event => [...h.events.get(event)][0]);
+  h.audio.play('b');
+  h.fire('Play');
+  h.player.currentTime = 4;
+  h.fire('TimeUpdate');
+  for (const notify of queued) notify();
+  assert.equal(h.audio.getState().currentSong.id, 'b');
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.audio.getState().currentTime, 4);
+  assert.deepEqual(h.calls.sources, [songs[0].url, songs[1].url]);
+  h.audio.dispose();
+});
+
+test('failed source or metadata assignment silences the old song only while the player still owns it', () => {
+  for (const field of ['src', 'title']) {
+    for (const external of [false, true]) {
+      const [first, next, unrelated] = songs;
+      const h = host({ rejectSource: url => field === 'src' && url === next.url });
+      h.audio.play(first.id);
+      h.fire('Play');
+      if (external && field === 'src') h.player.src = unrelated.url;
+      if (field === 'title') {
+        Object.defineProperty(h.player, 'title', {
+          get: () => first.title,
+          set() {
+            if (external) h.player.src = unrelated.url;
+            throw new Error('metadata rejected');
+          }
+        });
+      }
+      assert.equal(h.audio.play(next.id), false);
+      assert.equal(h.audio.getState().status, 'error');
+      assert.equal(h.audio.getState().currentSong.id, next.id);
+      assert.equal(h.player.src, external ? unrelated.url : first.url);
+      assert.equal(h.player.paused, !external);
+      h.audio.dispose();
+    }
+  }
+});
+
 test('queue order, native track controls, single repeat and shuffle history are deterministic', () => {
   const h = host();
   h.audio.play('a', { queue: ['a', 'c'] }); h.fire('Play');
@@ -157,6 +204,23 @@ test('queue order, native track controls, single repeat and shuffle history are 
   h.audio.next(); assert.equal(h.audio.getState().currentSong.id, 'a');
   h.audio.previous(); assert.equal(h.audio.getState().currentSong.id, 'b');
   assert.equal(h.audio.setMode('bad'), false);
+  h.audio.dispose();
+});
+
+test('single repeat restarts sound at zero when the manager ignores assignment of the same URL', () => {
+  const h = host({ ignoreSameSource: true });
+  h.audio.setMode('repeat-one');
+  h.audio.play('a');
+  h.fire('Play');
+  h.player.currentTime = h.player.duration;
+  h.fire('TimeUpdate');
+  h.player.paused = true;
+  h.fire('Ended');
+  assert.equal(h.player.currentTime, 0);
+  assert.equal(h.calls.play, 1);
+  h.fire('Play');
+  assert.equal(h.audio.getState().currentSong.id, 'a');
+  assert.equal(h.audio.getState().status, 'playing');
   h.audio.dispose();
 });
 
@@ -305,6 +369,46 @@ function videoHost(h) {
   });
   return { actions, detach };
 }
+
+test('a synchronous failure to replace the active track releases it before foreground recovery', () => {
+  const first = songs[0];
+  const h = host({ songs: [first, shortSong], rejectSource: url => url !== first.url });
+  const { actions } = videoHost(h);
+  h.audio.play(first.id);
+  h.fire('Play');
+  assert.equal(h.audio.play(shortSong.id), true);
+  const state = h.audio.getState();
+  assert.equal(state.foregroundAudio, true);
+  assert.deepEqual(actions.at(-1), ['play', state.videoToken]);
+  assert.equal(h.player.src, first.url);
+  assert.equal(h.player.paused, true);
+  h.audio.dispose();
+});
+
+test('a delayed end after the sleep timer paused a playing song never starts another track', () => {
+  for (const mediaKind of ['audio', 'video']) {
+    const h = host({ songs: [shortSong, paired] });
+    videoHost(h);
+    h.audio.play(shortSong.id, { mediaKind });
+    const token = h.audio.getState().videoToken;
+    if (mediaKind === 'audio') {
+      h.fire('Play');
+      h.player.currentTime = 2;
+      h.fire('TimeUpdate');
+    } else {
+      h.audio.videoEvent(token, 'play');
+      h.audio.videoEvent(token, 'timeupdate', { currentTime: 2, duration: 120 });
+    }
+    h.audio.setSleepTimer(15);
+    h.advance(900000);
+    assert.equal(h.audio.getState().status, 'paused');
+    if (mediaKind === 'audio') h.fire('Ended');
+    else h.audio.videoEvent(token, 'ended');
+    assert.equal(h.audio.getState().currentSong.id, shortSong.id);
+    assert.equal(h.audio.getState().status, 'paused');
+    h.audio.dispose();
+  }
+});
 
 test('audio and video hand off at the same position, ignore released events and preserve paused intent', () => {
   const h = host({ songs: [paired, videoOnly] });
@@ -519,6 +623,23 @@ test('a seek watchdog never reclaims the shared background manager after another
   assert.equal(h.audio.getState().currentTime, 23);
   assert.equal(h.timers.size, 0);
   h.audio.dispose();
+});
+
+test('nursery controls and teardown leave audio that another feature now owns playing', () => {
+  for (const action of ['pause', 'stop', 'select', 'dispose']) {
+    const h = host();
+    h.audio.play('a');
+    h.fire('Play');
+    const otherUrl = 'https://example.test/another-feature.mp3';
+    h.player.src = otherUrl;
+    const pauses = h.calls.pause, stops = h.calls.stop;
+    if (action === 'select') h.audio.select('b');
+    else h.audio[action]();
+    assert.equal(h.calls.pause, pauses, action + ' paused another feature');
+    assert.equal(h.calls.stop, stops, action + ' stopped another feature');
+    assert.equal(h.player.src, otherUrl);
+    h.audio.dispose();
+  }
 });
 
 test('stopping or switching media cancels outstanding checks and retired callbacks never restart the track', () => {
@@ -931,7 +1052,68 @@ test('stationary video clocks cannot confirm a seek and all cold decoder failure
 
 const singlesLibrary = require('../miniprogram/lib/nursery-library');
 const tenApples = singlesLibrary.getSong('sss-0lS9btv3GVk');
+const applesM4a = 'https://pocket.bornforthis.cn/nursery-soundtracks/v1/0lS9btv3GVk.m4a';
 const applesSoundtrack = 'https://pocket.bornforthis.cn/api/nursery/compatible/0lS9btv3GVk/video.mp4';
+
+test('paused video defers background audio until play and reuses the prepared M4A after another visit to video', () => {
+  const h = host({ songs: [tenApples], ignoreSameSource: true });
+  const { detach } = videoHost(h);
+  h.audio.play(tenApples.id, { mediaKind: 'video' });
+  h.audio.videoEvent(h.audio.getState().videoToken, 'timeupdate', { currentTime: 21 });
+  h.audio.pause();
+  h.audio.setMediaKind('audio');
+  assert.deepEqual(h.calls.sources, []);
+  assert.equal(h.audio.getState().status, 'paused');
+  h.audio.play();
+  h.fire('Canplay'); h.fire('Play');
+  h.player.currentTime = 21.4; h.fire('TimeUpdate');
+  assert.deepEqual(h.calls.sources, [applesM4a]);
+  assert.deepEqual(h.calls.seek, []);
+  h.audio.setMediaKind('video');
+  const token = h.audio.getState().videoToken;
+  h.audio.videoEvent(token, 'timeupdate', { currentTime: 21.7 });
+  h.audio.seek(32); h.audio.videoEvent(token, 'timeupdate', { currentTime: 32.4 });
+  // This is also the entry used by an album row, favorites or search.
+  h.audio.play(tenApples.id, { mediaKind: 'audio' });
+  assert.deepEqual(h.calls.sources, [applesM4a], 'the native handle keeps the prepared audio');
+  assert.deepEqual(h.calls.seek, [32.4]);
+  assert.equal(h.player.startTime, 32.4);
+  h.fire('Play'); h.player.currentTime = 32.7; h.fire('TimeUpdate');
+  const pauses = h.calls.pause;
+  detach(); h.audio.videoEvent(token, 'pause');
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.calls.pause, pauses, 'detaching the video component must not stop real background audio');
+  h.audio.dispose();
+});
+
+test('a failed video handoff tries the original source once, while a canceled handoff cannot restart after a late event', () => {
+  for (const action of ['error', 'pause', 'next']) {
+    const h = host({ songs: [tenApples, shortSong] });
+    videoHost(h);
+    h.audio.play(tenApples.id, { mediaKind: 'video' });
+    h.audio.videoEvent(h.audio.getState().videoToken, 'timeupdate', { currentTime: 8.5 });
+    h.audio.setMediaKind('audio');
+    const lateError = [...h.events.get('Error')][0];
+    if (action === 'error') {
+      h.fire('Error', { src: applesM4a, errCode: 10004 });
+      assert.deepEqual(h.calls.sources, [applesM4a, tenApples.url]);
+      assert.equal(h.player.startTime, 8.5);
+      lateError({ errCode: 10004 });
+      h.fire('Error', { src: tenApples.url, errCode: 10004 });
+      assert.deepEqual(h.calls.sources, [applesM4a, tenApples.url, applesSoundtrack]);
+    } else if (action === 'pause') {
+      h.audio.pause(); lateError({ errCode: 10004 }); h.fire('Canplay'); h.advance(10000);
+      assert.deepEqual(h.calls.sources, [applesM4a]);
+      assert.equal(h.audio.getState().status, 'paused');
+    } else {
+      h.audio.next(); lateError({ errCode: 10004 });
+      h.fire('Play'); h.player.currentTime = 0.4; h.fire('TimeUpdate'); h.advance(10000);
+      assert.deepEqual(h.calls.sources, [applesM4a, shortSong.url]);
+      assert.equal(h.audio.getState().status, 'playing');
+    }
+    h.audio.dispose();
+  }
+});
 
 test('10 Apples resumes from video only when the background clock advances beyond 24.488237 seconds', () => {
   const h = host({ songs: [tenApples] });
@@ -940,14 +1122,22 @@ test('10 Apples resumes from video only when the background clock advances beyon
   h.audio.play(tenApples.id, { mediaKind: 'video' });
   h.audio.videoEvent(h.audio.getState().videoToken, 'timeupdate', { currentTime: target });
   h.audio.setMediaKind('audio');
-  assert.equal(h.player.src, tenApples.audio.url);
+  assert.equal(h.player.src, applesM4a);
+  assert.equal(h.player.startTime, target);
   assert.equal(h.player.currentTime, target);
+  h.fire('Canplay'); h.fire('Play'); h.fire('TimeUpdate');
+  assert.equal(h.audio.getState().status, 'loading', 'an acknowledged start time alone does not prove playback');
+  assert.deepEqual(h.calls.seek, [], 'the native M4A already started at the requested time');
+  h.advance(5999);
+  assert.deepEqual(h.calls.sources, [applesM4a]);
+  h.advance(1);
+  assert.equal(h.player.src, tenApples.audio.url, 'an unresponsive M4A resumes ordinary audio recovery at the same time');
   h.advance(7000);
   h.fire('Canplay'); h.fire('Play'); h.fire('Waiting'); h.fire('Seeked'); h.fire('TimeUpdate');
   h.advance(999);
-  assert.deepEqual(h.calls.sources, [tenApples.audio.url]);
+  assert.deepEqual(h.calls.sources, [applesM4a, tenApples.audio.url]);
   h.advance(1);
-  assert.deepEqual(h.calls.sources, [tenApples.audio.url, applesSoundtrack]);
+  assert.deepEqual(h.calls.sources, [applesM4a, tenApples.audio.url, applesSoundtrack]);
   assert.equal(h.player.startTime, target);
   assert.equal(h.audio.getState().foregroundAudio, false);
   h.player.currentTime = target + 0.32; h.fire('TimeUpdate');
@@ -974,7 +1164,7 @@ test('a playing audio drag whose clock holds at its target recovers to AAC, but 
   }
 });
 
-test('a proven background AAC soundtrack survives a round trip to video at the same position and only for this song and session', () => {
+test('video handoff uses the audio-only recording even after the larger compatible MP4 worked for ordinary audio', () => {
   const h = host({ songs: [tenApples, shortSong] });
   videoHost(h); h.audio.play(tenApples.id); h.advance(8000);
   assert.equal(h.player.src, applesSoundtrack);
@@ -984,9 +1174,11 @@ test('a proven background AAC soundtrack survives a round trip to video at the s
   h.audio.videoEvent(token, 'timeupdate', { currentTime: 1.4 });
   h.audio.seek(24); h.audio.videoEvent(token, 'timeupdate', { currentTime: 24.488237 });
   h.audio.setMediaKind('audio');
-  assert.deepEqual(h.calls.sources, [tenApples.url, applesSoundtrack, applesSoundtrack]);
+  assert.deepEqual(h.calls.sources, [tenApples.url, applesSoundtrack, applesM4a]);
   assert.equal(h.player.startTime, 24.488237);
-  assert.equal(h.calls.play, 1, 'returning to the same paused AAC handle explicitly resumes native playback');
+  h.player.currentTime = 24.8; h.fire('TimeUpdate');
+  assert.equal(h.audio.getState().status, 'playing');
+  assert.equal(h.timers.size, 0);
   h.audio.videoEvent(token, 'ended');
   assert.equal(h.audio.getState().currentSong.id, tenApples.id);
   h.audio.play(shortSong.id);
@@ -1027,6 +1219,8 @@ test('a previously confirmed background soundtrack is forgotten after its decode
   h.audio.setMediaKind('video');
   h.audio.videoEvent(h.audio.getState().videoToken, 'timeupdate', { currentTime: 2.1 });
   h.audio.setMediaKind('audio');
+  assert.equal(h.player.src, applesM4a);
+  h.fire('Error', { errCode: 10004, src: applesM4a });
   assert.equal(h.player.src, tenApples.url);
   h.audio.dispose();
 });
