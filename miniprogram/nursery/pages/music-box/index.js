@@ -27,6 +27,9 @@ function albums() {
   return ALBUMS.map(album => Object.assign({}, album, { count: listSongs(album.id).length, cover: getAlbumCover(album.id).cover }));
 }
 function titleFor(song) { return song.displayTitle || song.title; }
+function playbackFlags(selected, playing, loading) {
+  return { selected, playing: selected && playing, canPause: selected && (playing || loading) };
+}
 function searchText(value) {
   return value.toLowerCase().replace(/['’]/g, '').replace(/[\s\-_,.，。!?！？|]+/g, ' ').trim();
 }
@@ -97,6 +100,7 @@ Page({
       },
       pause: token => {
         if (this._pendingVideoPlay === token) this._pendingVideoPlay = null;
+        if (this._unconfirmedVideoPlay === token) this._unconfirmedVideoPlay = null;
         if (this._alive && token === this._renderedVideoToken) this.videoContext(token).pause();
       },
       seek: (seconds, token) => {
@@ -171,14 +175,27 @@ Page({
     }
     if (this._pendingVideoPlay === token && this.data.status === 'loading') {
       this._pendingVideoPlay = null;
+      this._unconfirmedVideoPlay = token;
       this.videoContext(token).play();
     }
   },
-  onVideoEvent(event) { this._audio.videoEvent(Number(event.currentTarget.dataset.token), event.type, event.detail || {}); },
+  onVideoEvent(event) {
+    const token = Number(event.currentTarget.dataset.token);
+    this._audio.videoEvent(token, event.type, event.detail || {});
+    if (this._unconfirmedVideoPlay !== token) return;
+    if (event.type === 'loadedmetadata' && this._alive && this._visible &&
+        this._renderedVideoToken === token && this.data.isLoading) {
+      // Some native players ignore play() between mounting and opening the media.
+      this._unconfirmedVideoPlay = null;
+      this.videoContext(token).play();
+    } else if (['play', 'pause', 'ended', 'error'].includes(event.type) || this.data.isPlaying) {
+      this._unconfirmedVideoPlay = null;
+    }
+  },
   applyAudioState(state) {
     if (!this._alive || this._visible === false) return;
-    this._state = state;
     const song = state.currentSong || firstSong;
+    const songChanged = this._renderedId !== song.id;
     if (this.data.currentSong.id !== song.id || this.data.mediaKind !== state.mediaKind) this.cancelSeekPreview();
     const duration = state.duration || song.duration || 0;
     const playing = state.status === 'playing', loading = state.status === 'loading';
@@ -208,7 +225,20 @@ Page({
         patch.videoNodes = [{ token: state.videoToken, url: nativeUrl, start: state.videoStartTime || 0, audioOnly: !!state.foregroundAudio }];
       }
     } else if (this.data.videoNodes.length) patch.videoNodes = [];
-    if (this.data.favorites.join() !== state.favorites.join()) patch.favorites = state.favorites;
+    const favoritesChanged = this.data.favorites.join() !== state.favorites.join();
+    if (favoritesChanged) patch.favorites = state.favorites;
+    const rebuildList = !this._visibleIds || !!patch.album || favoritesChanged;
+    if (!rebuildList && (songChanged || mediaKind !== this.data.mediaKind || state.status !== this.data.status)) {
+      const sameMedium = (this.data.album === 'sss-video') === (mediaKind === 'video');
+      this.data.songs.forEach((row, index) => {
+        const selected = row.id === song.id && sameMedium;
+        if (!selected && !row.selected) return;
+        const flags = playbackFlags(selected, playing, loading);
+        for (const key of Object.keys(flags)) {
+          if (row[key] !== flags[key]) patch['songs[' + index + '].' + key] = flags[key];
+        }
+      });
+    }
     if (patch.videoNodes) this._renderedVideoToken = null;
     const mounting = patch.videoNodes && patch.videoNodes[0];
     this.setData(patch, mounting ? () => {
@@ -218,12 +248,8 @@ Page({
     } : undefined);
     if (this._lyricSong !== song.id) this.readLyrics(song);
     else this.syncLyrics(time);
-    const signature = [song.id, mediaKind, playing, loading, state.favorites.join(',')].join('|');
-    if (this._listSignature !== signature) {
-      this._listSignature = signature;
-      this.updateList();
-      this.updatePicker();
-    }
+    if (rebuildList) this.updateList();
+    if (rebuildList || songChanged) this.updatePicker();
   },
   readLyrics(song) {
     this._lyricSong = song.id;
@@ -340,8 +366,8 @@ Page({
     const songs = matches.slice(offset, offset + PAGE_SIZE).map(song => {
       const selected = currentSong.id === song.id && (album === 'sss-video') === (mediaKind === 'video');
       return { id: song.id, title: titleFor(song), cover: song.cover, sceneLabel: song.category || (song.scene === 'sleep' ? '睡前轻听' : '蹦跳儿歌'),
-        durationText: song.duration ? clock(song.duration) : '', favorite: saved.has(song.id), selected,
-        playing: selected && isPlaying, canPause: selected && (isPlaying || isLoading) };
+        durationText: song.duration ? clock(song.duration) : '', favorite: saved.has(song.id),
+        ...playbackFlags(selected, isPlaying, isLoading) };
     });
     this._visibleIds = matches.map(song => song.id);
     this.setData({ songs, pages, pageNumber, resultCount: matches.length, listTitle: ALBUMS.find(item => item.id === album).title,

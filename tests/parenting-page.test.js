@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { webOrigin } = require('../miniprogram/config');
 const { SONGS } = require('../miniprogram/data/nursery-songs');
 const { createNurseryAudio, STORAGE_KEY } = require('../miniprogram/lib/nursery-audio');
 
@@ -12,6 +13,7 @@ const pagePath = path.resolve(__dirname, '../miniprogram/nursery/pages/music-box
 const event = values => ({ currentTarget: { dataset: values } });
 const input = value => ({ detail: { value } });
 const plain = value => JSON.parse(JSON.stringify(value));
+const soundtrack = song => webOrigin + '/nursery-soundtracks/v1/' + song.work_id + '.m4a';
 
 function host(options = {}) {
   let definition, source = '', now = 0, nextTimer = 0, audioCreations = 0;
@@ -45,7 +47,10 @@ function host(options = {}) {
     manager['on' + name] = callback => bindings.set(name, callback);
     manager['off' + name] = callback => { if (bindings.get(name) === callback) bindings.delete(name); };
   }
-  function emit(name, value) { if (bindings.has(name)) bindings.get(name)(value); }
+  function emit(name, value) {
+    if (name === 'Stop') source = '';
+    if (bindings.has(name)) bindings.get(name)(value);
+  }
   const nextTicks = [];
   const api = {
     getBackgroundAudioManager() { audioCreations++; return manager; },
@@ -75,7 +80,11 @@ function host(options = {}) {
   const page = { ...definition, data: structuredClone(definition.data),
     setData(value, rendered) {
       updates.push(value);
-      Object.assign(this.data, value);
+      for (const [key, field] of Object.entries(value)) {
+        const rowField = /^songs\[(\d+)\]\.(\w+)$/.exec(key);
+        if (rowField) this.data.songs[rowField[1]][rowField[2]] = field;
+        else this.data[key] = field;
+      }
       if (!rendered) return;
       if (options.deferRender) renderCallbacks.push(rendered);
       else rendered();
@@ -87,7 +96,17 @@ function host(options = {}) {
     render() { for (const callback of renderCallbacks.splice(0)) callback(); },
     get audioCreations() { return audioCreations; },
     deliverPauses() { for (const callback of pendingPauses.splice(0)) callback(); },
-    play(id) { page.playSong(event({ id })); emit('Play'); },
+    play(id) {
+      page.playSong(event({ id }));
+      emit('Play');
+      // A native decoder starts delivering clock samples before later progress or seeks.
+      if (page.data.currentSong.work_id && page.data.mediaKind === 'audio') {
+        for (const seconds of [0.2, 0.5]) {
+          manager.currentTime = seconds;
+          emit('TimeUpdate');
+        }
+      }
+    },
     advance(milliseconds) {
       const deadline = now + milliseconds;
       for (;;) {
@@ -259,7 +278,7 @@ test('one tap on an SSS row, next or previous starts the target despite a delaye
     assert.equal(p.data.currentSong.id, target.id);
     assert.equal(p.data.isPlaying, true);
     assert.equal(p.data.currentTime, 0.5);
-    assert.equal(h.sources.at(-1), p.data.currentSong.audio.url);
+    assert.equal(h.sources.at(-1), soundtrack(p.data.currentSong));
   }
   h.cleanup();
 });
@@ -275,7 +294,7 @@ test('a rapid SSS selection starts the final song on canplay and respects a subs
   h.deliverPauses();
   h.emit('Canplay');
   assert.equal(p.data.currentSong.id, third.id);
-  assert.equal(h.sources.at(-1), p.data.currentSong.audio.url);
+  assert.equal(h.sources.at(-1), soundtrack(p.data.currentSong));
   assert.equal(h.manager.paused, false);
   h.manager.currentTime = 1;
   h.emit('TimeUpdate');
@@ -289,7 +308,103 @@ test('a rapid SSS selection starts the final song on canplay and respects a subs
   h.advance(10000);
   assert.equal(h.manager.paused, true);
   assert.equal(p.data.status, 'paused');
-  assert.equal(h.sources.at(-1), p.data.currentSong.audio.url);
+  assert.equal(h.sources.at(-1), soundtrack(p.data.currentSong));
+  h.cleanup();
+});
+
+test('one tap starts an SSS audio queue and a native pause or stop before ended still starts the next song', () => {
+  for (const terminal of ['Pause', 'Stop']) {
+    const h = host({ sourceAutoplays: false }), p = h.page;
+    p.switchAlbum(event({ album: 'sss-audio' }));
+    const [first, second] = p.data.songs;
+    p.playSong(event({ id: first.id }));
+    assert.equal(h.sources[0], soundtrack(p.data.currentSong));
+    h.emit('Canplay');
+    h.manager.duration = 10;
+    for (const time of [0.2, 0.5, 9.85]) {
+      h.manager.currentTime = time;
+      h.emit('TimeUpdate');
+    }
+    assert.equal(p.data.isPlaying, true);
+    h.manager.currentTime = 10;
+    h.manager.paused = true;
+    h.emit(terminal);
+    h.emit('Ended');
+    h.emit('Canplay');
+    for (const time of [0.2, 0.5]) {
+      h.manager.currentTime = time;
+      h.emit('TimeUpdate');
+    }
+    assert.equal(p.data.currentSong.id, second.id);
+    assert.equal(p.data.isPlaying, true);
+    assert.equal(h.sources.length, 2);
+    assert.equal(h.sources[1], soundtrack(p.data.currentSong));
+    h.cleanup();
+  }
+});
+
+test('a single SSS video row tap advances to the next rendered video when native pause precedes ended', () => {
+  const h = host({ query: { album: 'sss-video' } }), p = h.page;
+  const [first, second] = p.data.songs;
+  p.playSong(event({ id: first.id }));
+  const firstNode = p.data.videoNodes[0];
+  const send = (token, type, detail = {}) => p.onVideoEvent({ type, detail, currentTarget: { dataset: { token } } });
+  send(firstNode.token, 'play');
+  send(firstNode.token, 'timeupdate', { currentTime: 0.5, duration: 10 });
+  send(firstNode.token, 'timeupdate', { currentTime: 9.9, duration: 10 });
+  send(firstNode.token, 'pause');
+  send(firstNode.token, 'ended');
+  const nextNode = p.data.videoNodes[0];
+  assert.equal(p.data.currentSong.id, second.id);
+  assert.notEqual(nextNode.token, firstNode.token);
+  send(firstNode.token, 'ended');
+  send(nextNode.token, 'play');
+  send(nextNode.token, 'timeupdate', { currentTime: 0.5, duration: 15 });
+  assert.equal(p.data.isPlaying, true);
+  assert.equal(p.data.currentSong.id, second.id);
+  h.cleanup();
+});
+
+test('pausing the last second of an SSS track from the page keeps the selected song even if native ended arrives', () => {
+  const h = host({ sourceAutoplays: true }), p = h.page;
+  p.switchAlbum(event({ album: 'sss-audio' }));
+  const first = p.data.songs[0];
+  p.playSong(event({ id: first.id }));
+  h.manager.duration = 10;
+  for (const time of [0.2, 0.5, 9.9]) {
+    h.manager.currentTime = time;
+    h.emit('TimeUpdate');
+  }
+  p.togglePlayback();
+  h.emit('Ended');
+  assert.equal(p.data.currentSong.id, first.id);
+  assert.equal(p.data.status, 'paused');
+  assert.equal(h.sources.length, 1);
+  h.cleanup();
+});
+
+test('an SSS audio stream that stops delivering data mid-song resumes at its last position without another tap', () => {
+  const h = host({ sourceAutoplays: true }), p = h.page;
+  p.switchAlbum(event({ album: 'sss-audio' }));
+  const selected = p.data.songs[0];
+  h.play(selected.id);
+  h.manager.currentTime = 12;
+  h.emit('TimeUpdate');
+  h.emit('Waiting');
+  h.advance(4000);
+  h.emit('Waiting');
+  h.advance(2000);
+  assert.equal(h.sources.length, 2, 'repeated buffering events share the first recovery deadline');
+  assert.notEqual(h.sources[1], h.sources[0]);
+  assert.equal(h.manager.startTime, 12);
+  h.emit('Canplay');
+  for (const time of [12.2, 12.5]) {
+    h.manager.currentTime = time;
+    h.emit('TimeUpdate');
+  }
+  assert.equal(p.data.currentSong.id, selected.id);
+  assert.equal(p.data.currentTime, 12.5);
+  assert.equal(p.data.isPlaying, true);
   h.cleanup();
 });
 
@@ -451,7 +566,7 @@ test('SSS albums page and search the complete catalog; switching a paired work u
   assert.equal(p.data.mediaKind, 'video');
   const video = p.data.videoNodes[0];
   assert.equal(video.start, 17);
-  assert.equal(video.url, 'https://media.bornforthis.cn/originals/0lS9btv3GVk/video.mp4');
+  assert.equal(video.url, 'https://pocket.bornforthis.cn/api/nursery/compatible/0lS9btv3GVk/video.mp4');
   assert.deepEqual(h.calls.at(-1), ['video-play', 'song-video-' + video.token]);
   const fireVideo = (type, detail) => p.onVideoEvent({ type, detail, currentTarget: { dataset: { token: video.token } } });
   fireVideo('play', {});
@@ -475,7 +590,7 @@ test('a shared video opens in its own album and waits for the listener', () => {
   assert.equal(h.page.data.videoNodes.length, 0);
   assert.equal(h.sources.length, 0);
   h.page.togglePlayback();
-  assert.equal(h.page.data.videoNodes[0].url, 'https://media.bornforthis.cn/originals/BcxMAA32nbM/video.mp4');
+  assert.equal(h.page.data.videoNodes[0].url, 'https://pocket.bornforthis.cn/api/nursery/compatible/BcxMAA32nbM/video.mp4');
   h.cleanup();
 });
 
@@ -706,5 +821,51 @@ test('my favorites is a single ordered queue across legacy audio and paired SSS,
   assert.deepEqual(h.audio.getState().queue, [sss, another]);
   p.closePicker(); p.nextSong();
   assert.equal(p.data.currentSong.id, another);
+  h.cleanup();
+});
+
+test('a video that ignores the first play while mounting gets one more command when ready', () => {
+  const h = host({ query: { album: 'sss-video' }, deferRender: true }), p = h.page;
+  const videosPlayed = () => h.calls.filter(call => call[0] === 'video-play');
+  const fire = (token, type) => p.onVideoEvent({ type, currentTarget: { dataset: { token } } });
+  p.playSong(event({ id: p.data.songs[0].id }));
+  h.render();
+  const first = p.data.videoNodes[0].token;
+  assert.equal(videosPlayed().length, 1);
+  fire(first, 'loadedmetadata');
+  fire(first, 'loadedmetadata');
+  assert.equal(videosPlayed().length, 2);
+  fire(first, 'play');
+  p.nextSong(); h.render();
+  const next = p.data.videoNodes[0].token;
+  fire(first, 'loadedmetadata');
+  fire(next, 'play');
+  fire(next, 'loadedmetadata');
+  assert.equal(videosPlayed().length, 3);
+  p.nextSong(); h.render();
+  const paused = p.data.videoNodes[0].token;
+  p.togglePlayback();
+  fire(paused, 'loadedmetadata');
+  assert.equal(videosPlayed().length, 4);
+  assert.equal(p.data.status, 'paused');
+  h.cleanup();
+});
+
+test('one-tap SSS song changes update the two visible playback indicators without transferring the playlist', () => {
+  const h = host({ query: { album: 'sss-audio' } }), p = h.page;
+  const [first, second] = p.data.songs;
+  p.playSong(event({ id: first.id }));
+  h.emit('Play');
+  const start = h.updates.length;
+  p.playSong(event({ id: second.id }));
+  h.emit('Play');
+  h.manager.currentTime = 0.5; h.emit('TimeUpdate');
+  h.manager.currentTime = 1; h.emit('TimeUpdate');
+  const updates = h.updates.slice(start);
+  assert.ok(updates.some(update => update['songs[0].selected'] === false));
+  assert.ok(updates.some(update => update['songs[1].playing'] === true));
+  assert.ok(updates.every(update => !Object.hasOwn(update, 'songs')));
+  assert.equal(p.data.currentSong.id, second.id);
+  assert.equal(p.data.songs[1].playing, true);
   h.cleanup();
 });
